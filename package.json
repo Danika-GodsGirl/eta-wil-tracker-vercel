@@ -1,0 +1,21 @@
+{
+  "name": "eta-wil-vercel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vercel migration of the eta WIL Tracker with a PostgreSQL backend.",
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "test": "node --test --test-concurrency=1 test",
+    "verify": "node scripts/verify-assets.js && node --test --test-concurrency=1 test && node scripts/integration-test.js",
+    "seed": "node scripts/seed.js",
+    "clear-demo": "node scripts/remove-demo.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "pg": "^8.13.1",
+    "pg-mem": "^3.0.5"
+  }
+}
