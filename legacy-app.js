@@ -1,0 +1,989 @@
+(() => {
+'use strict';
+window.addEventListener('error', e => console.error('Page error:', e.message, e.filename, e.lineno, e.colno));
+const $ = id => document.getElementById(id);
+const h = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) for (const [k, v] of Object.entries(props)) { if (v == null || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } for (const c of kids) if (c != null && c !== false) e.append(c); return e; };
+const setMsg = (el, text, kind) => { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); };
+const fmtDate = iso => { if (!iso) return ''; try { const d = new Date(iso); if (isNaN(d)) return iso; return d.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return iso; } };
+const r1 = n => Math.round((Number(n) || 0) * 10) / 10;
+const fmtH = n => { const v = r1(n); return v.toLocaleString('en-ZA'); };
+const mean = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+const f2 = n => n == null ? '—' : (Math.round(n * 100) / 100).toFixed(2);
+const API = async (fn, ...a) => {
+  const response = await fetch('/api/rpc', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ method: fn, args: a })
+  });
+  const payload = await response.json().catch(() => ({ error: 'bad_response' }));
+  if (!response.ok || payload.error) throw new Error(payload.error || 'request_failed');
+  return payload.result;
+};
+const ERR = {
+  not_allowed: 'You are not allowed to do that.', not_signed_in: 'Please sign in again.',
+  too_many: 'Too many unsuccessful attempts. Wait 15 minutes or reset your password by email.',
+  bad_email: 'Type a valid email address.', no_account: 'There is no account for this email yet. Create an account first.',
+  short_reflection: 'Write a reflection of at least a few sentences.', bad_hours: 'Type the hours (more than 0).',
+  locked: 'This entry is already approved and cannot be changed.', wait: 'Wait a minute before asking for another email.',
+  no_rating: 'Choose a rating for at least one item.', bad_name: 'Type a name.',
+  not_concluded: 'Your WIL activities are not all concluded yet.', eval_incomplete: 'Please answer every statement.',
+  eval_lecturer: "Type your lecturer's name.", eval_course: 'Choose a course from your programme.',
+  busy: 'Too many registrations right now. Try again in a few minutes.', own_title: 'Type the name of your own WIL activity.',
+  own_place: 'For your own WIL activity, give the workplace and contact person so your coordinator can verify the hours.',
+  contact_needed: 'Give the mentor or supervisor name and a phone number or email so the hours can be verified.'
+};
+Object.assign(ERR, {
+  wrong_password: 'That password does not match this email.',
+  bad_password: 'Use a password of at least 10 characters containing both letters and a number.',
+  no_invite: 'This email has not been added yet. Ask your WIL manager or campus coordinator to add it first.',
+  account_exists: 'An account already exists for this email. Use Sign in or Forgot password.',
+  not_verified: 'Please open the verification link sent to your email before signing in.',
+  account_disabled: 'This account has been disabled. Contact your WIL manager or coordinator.',
+  staff_email: 'Use the coordinator’s valid eta College email address.',
+  email_taken: 'That email is already assigned to another staff account.',
+  not_staff: 'This is not a staff account. Students should use the student sign-in section.',
+  bad_link: 'This email link is invalid or has already been used.',
+  expired_link: 'This email link has expired. Start registration or password reset again.',
+  manager_locked: 'WIL manager accounts cannot be changed or removed here.',
+  wait: 'Please wait a minute before trying again.',
+  too_large: 'That record is too large to save. Shorten the text and try again.',
+  no_student: 'That student could not be found. Refresh the page and try again.',
+  no_activity: 'That activity could not be found. Refresh the page and try again.',
+  no_log: 'That entry could not be found. Refresh the page and try again.',
+  no_programme: 'That programme could not be found.',
+  bad_status: 'That status is not valid.',
+  empty: 'Please type something first.',
+  not_deployed: 'Deploy the project as a web app before creating accounts so email links have an address.'
+});
+const errText = e => { const m = String(e && e.message || e); for (const k in ERR) if (m.includes(k)) return ERR[k]; return 'Something went wrong: ' + m.slice(0, 120); };
+async function run(btn, msgEl, fn, okText) {
+  if (btn) btn.disabled = true; if (msgEl) setMsg(msgEl, 'Working…');
+  try { const r = await fn(); if (msgEl) setMsg(msgEl, typeof okText === 'function' ? okText(r) : (okText || ''), 'good'); return r; }
+  catch (e) { if (msgEl) setMsg(msgEl, errText(e), 'err'); if (String(e && e.message || e).includes('not_signed_in')) setToken('', ''); throw e; }
+  finally { if (btn) btn.disabled = false; }
+}
+// ---------- state ----------
+let D = {}, staffToken = '', token = '', myEmail = '', staff = null, curStudent = '', tab = 'me', editLog = '', editAct = '', editStu = '', editPar = '', rateAct = '';
+try { staffToken = sessionStorage.getItem('wilStaffToken') || ''; token = sessionStorage.getItem('wilTok') || ''; myEmail = sessionStorage.getItem('wilEmail') || ''; } catch (e) {}
+const A = () => ({ staffToken, token });
+const list = kind => Object.keys(D).filter(k => k.startsWith(kind + '/')).map(k => Object.assign({ id: k.slice(kind.length + 1) }, D[k]));
+const get = (kind, id) => D[kind + '/' + id] ? Object.assign({ id }, D[kind + '/' + id]) : null;
+const S = () => D['settings/main'] || { campuses: [], wilTypes: [] };
+const isStaff = () => !!staff, isCoord = () => !!staff && (staff.role === 'owner' || staff.role === 'coordinator'), isOwner = () => !!staff && staff.role === 'owner';
+const progs = () => list('programmes').filter(p => !p.archived).sort((a, b) => (a.order || 99) - (b.order || 99));
+const progName = id => { const p = get('programmes', id); return p ? p.name : (id || '—'); };
+const progCode = id => { const p = get('programmes', id); return p ? (p.code || id) : (id || '—'); };
+const courseOf = (pid, code) => { const p = get('programmes', pid); return p && (p.courses || []).find(c => c.code === code); };
+const courseLabel = (pid, code) => { if (!code) return '—'; const c = courseOf(pid, code); return c ? code + ' ' + c.title : code; };
+const stuName = s => s ? ((s.first || '') + ' ' + (s.last || '')).trim() : '—';
+function setToken(t, em) { token = t; myEmail = em; try { if (t) { sessionStorage.setItem('wilTok', t); sessionStorage.setItem('wilEmail', em); } else { sessionStorage.removeItem('wilTok'); sessionStorage.removeItem('wilEmail'); } } catch (e) {} }
+async function refresh() { D = await API('getData', A()); afterData(); }
+function apply(view) { D = view; afterData(); return view; }
+function afterData() {
+  const me = D._me || {};
+  staff = me.staff || null;
+  if (staffToken && !staff) { staffToken = ''; try { sessionStorage.removeItem('wilStaffToken'); } catch (e) {} }
+  if (token && !me.email) setToken('', '');
+  const mine = me.students || [];
+  if (!mine.includes(curStudent)) curStudent = mine[0] || '';
+  renderAll();
+}
+// ---------- helpers for options ----------
+function fill(sel, opts, keep = true) {
+  const prev = sel.value;
+  sel.replaceChildren(...opts.map(o => typeof o === 'string' ? h('option', { value: o, text: o }) : o.group ? (() => { const g = h('optgroup', { label: o.group }); o.items.forEach(i => g.append(h('option', { value: i.value, text: i.text }))); return g; })() : h('option', { value: o.value, text: o.text })));
+  if (keep && [...sel.querySelectorAll('option')].some(o => o.value === prev)) sel.value = prev;
+}
+const campusOpts = (all) => (all ? [{ value: '', text: all }] : []).concat((S().campuses || []).map(c => ({ value: c, text: c })));
+const progOpts = (all) => (all ? [{ value: '', text: all }] : []).concat(progs().map(p => ({ value: p.id, text: p.name })));
+const listOpts = (key, blank) => (blank ? [{ value: '', text: blank }] : []).concat((S()[key] || []).map(c => ({ value: c, text: c })));
+function courseOpts(pid, all, yearFirst, only) {
+  const p = get('programmes', pid); const out = all ? [{ value: '', text: all }] : [];
+  if (!p) return out;
+  const okc = c => !only || only.includes(c.code);
+  const yrs = [...new Set((p.courses || []).filter(okc).map(c => c.year))].sort((a, b) => yearFirst ? (a === yearFirst ? -1 : b === yearFirst ? 1 : a - b) : a - b);
+  yrs.forEach(y => out.push({ group: 'Year ' + y + (yearFirst === y ? ' (your year)' : ''), items: p.courses.filter(c => c.year === y && okc(c)).map(c => ({ value: c.code, text: c.code + ' ' + c.title + (electiveMin(p, c) ? ' (elective; min ' + electiveMin(p, c) + ' WIL hrs)' : '') })) }));
+  return out;
+}
+const partnerOpts = (blank) => (blank ? [{ value: '', text: blank }] : []).concat(list('partners').sort((a, b) => String(a.name).localeCompare(String(b.name))).map(p => ({ value: p.id, text: p.name + (p.siteStatus && p.siteStatus !== 'Approved' ? ' (' + p.siteStatus + ')' : '') })));
+// ---------- calculations ----------
+// a student is linked to all courses of the programme, unless a coordinator chose only some (s.courses)
+const stuCourses = s => (s && Array.isArray(s.courses) && s.courses.length) ? s.courses : null;
+function courseChecks(box, pid, picked) {
+  const p = get('programmes', pid), set = new Set(picked || []);
+  box.replaceChildren(...(p ? (p.courses || []) : []).map(c => h('label', { style: 'flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--fg)' }, h('input', { type: 'checkbox', value: c.code, checked: set.has(c.code) ? true : null, style: 'width:auto' }), document.createTextNode(`Yr ${c.year} · ${c.code} ${c.title}`))));
+}
+const pickedCourses = box => [...box.querySelectorAll('input[type=checkbox]')].filter(i => i.checked).map(i => i.value);
+const isElective = c => /optional/i.test((c && c.mandatory) || '');
+function electiveMin(p, c) { const pct = Number(p && p.electivePct) || 0; if (!pct || !isElective(c) || !c.credits) return 0; return Math.round(c.credits * (Number(p.hoursPerCredit) || 10) * pct) / 100; }
+function electiveReq(s) { const p = get('programmes', s.programmeId); if (!p) return 0; return (s.electives || []).reduce((t, code) => { const c = (p.courses || []).find(x => x.code === code); return t + (c && Number(c.year) === Number(s.year || 1) ? electiveMin(p, c) : 0); }, 0); }
+function reqHours(s) {
+  if (s.requiredHours !== '' && s.requiredHours != null && !isNaN(Number(s.requiredHours))) return Number(s.requiredHours);
+  const p = get('programmes', s.programmeId); const v = p && p.requiredHours && p.requiredHours[String(s.year || 1)];
+  return (v ? Number(v) : 0) + electiveReq(s);
+}
+let LOGS_BY_STU = {};
+function indexLogs() { LOGS_BY_STU = {}; list('logs').forEach(l => (LOGS_BY_STU[l.studentId] = LOGS_BY_STU[l.studentId] || []).push(l)); }
+function stuStats(s) {
+  const ls = LOGS_BY_STU[s.id] || [];
+  const appr = ls.filter(l => l.status === 'approved').reduce((t, l) => t + (Number(l.hours) || 0), 0);
+  const pend = ls.filter(l => l.status === 'pending').reduce((t, l) => t + (Number(l.hours) || 0), 0);
+  const req = reqHours(s);
+  let status = 'Not started';
+  if (s.withdrawn === 'yes') status = 'Withdrawn';
+  else if (req > 0 && appr >= req) status = 'Complete';
+  else if (appr > 0 || pend > 0) status = 'In progress';
+  return { appr, pend, req, pct: req > 0 ? Math.min(1, appr / req) : null, status, n: ls.length };
+}
+const STB = { 'Not started': 'b-none', 'In progress': 'b-progress', 'Complete': 'b-complete', 'Withdrawn': 'b-withdrawn' };
+const LST = { pending: ['Waiting for approval', 'b-pending'], approved: ['Approved', 'b-approved'], rejected: ['Rejected: please change and resubmit', 'b-rejected'] };
+function track(pct, pendPct) { const t = h('div', { class: 'track' }); if (pct) t.append(h('div', { class: 'v', style: `width:${Math.round(pct * 100)}%` })); if (pendPct) t.append(h('div', { class: 'c', style: `width:${Math.round(Math.min(1 - (pct || 0), pendPct) * 100)}%` })); return t; }
+const RATE_ITEMS = [['relevance', 'Relevance to the course'], ['learning', 'Learning value'], ['organisation', 'Organisation of the activity']];
+function rateInputs(box) { box.style.display = 'block'; box.replaceChildren(...RATE_ITEMS.map(([k, t]) => h('div', { class: 'likert' }, h('div', { class: 'q', text: t }), h('div', { class: 'opts' }, ...[1, 2, 3, 4, 5].map(n => h('label', null, h('input', { type: 'radio', name: box.id + '-' + k, 'data-k': k, value: String(n) }), document.createTextNode(n + ' ' + ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'][n]))))))); }
+function readRate(box, noteEl) { const o = {}; box.querySelectorAll('input[type=radio]:checked').forEach(r => { o[r.dataset.k] = Number(r.value); }); o.note = noteEl.value.trim(); return o; }
+function setRate(box, noteEl, r) { box.querySelectorAll('input[type=radio]').forEach(x => { x.checked = !!(r && Number(r[x.dataset.k]) === Number(x.value)); }); noteEl.value = (r && r.note) || ''; }
+const rMean = r => { if (!r) return null; const v = RATE_ITEMS.map(([k]) => r[k]).filter(x => x); return v.length ? mean(v) : null; };
+const stars = n => n == null ? '' : '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n));
+// ---------- nav ----------
+const isStudentIn = () => !!(D && D._me && D._me.email && (D._me.students || []).length);
+const TABS = [['me', 'My WIL (students)', () => true], ['myeval', 'My evaluations', isStudentIn], ['acts', 'WIL activities', isStaff], ['dash', 'Dashboard', isStaff], ['rev', 'Entries & approvals', isStaff], ['stu', 'Students', isStaff], ['par', 'Partners', isStaff], ['res', 'Research', isStaff], ['eval', 'Evaluations', isCoord], ['set', 'Set-up', isCoord]];
+function renderNav() {
+  if (!TABS.find(t => t[0] === tab && t[2]())) tab = isStaff() ? 'dash' : 'me';
+  const evStu = isStudentIn() && get('students', curStudent), evN = evStu ? evTodo(evStu) : 0;
+  $('nav').replaceChildren(...TABS.filter(t => t[2]()).map(([k, t]) => h('button', { type: 'button', class: tab === k ? 'on' : null, text: t + (k === 'myeval' && evN ? ' (' + evN + ' to do)' : ''), onclick: () => { tab = k; renderAll(); window.scrollTo(0, 0); } })));
+  document.querySelectorAll('.tab').forEach(s => s.classList.toggle('hidden', s.id !== 't-' + tab));
+}
+function renderRole() {
+  const r = $('role');
+  if (staff) { r.className = 'role staff'; r.textContent = `Staff view: ${staff.name} (${staff.role === 'owner' ? 'WIL manager · all campuses' : staff.role + (staff.campus ? ' · ' + staff.campus : '')})` + (staff.role === 'lecturer' ? '. You can view, comment and rate within your campus.' : '. You can manage activities, students, approvals and reporting within your access.'); }
+  else if (myEmail) { r.className = 'role'; r.textContent = 'Logged in as ' + myEmail + '. Log your WIL activities below.'; }
+  else { r.className = 'role'; r.textContent = 'Create your account with the email already added by your WIL manager or coordinator, verify it by email, then sign in with your own password.'; }
+  $('staff-email-wrap').classList.toggle('hidden', !!staff); $('staff-password-wrap').classList.toggle('hidden', !!staff); $('staff-go').classList.toggle('hidden', !!staff); $('staff-out').classList.toggle('hidden', !staff);
+  $('demo-bar').classList.toggle('hidden', !demoStaffToken()); if (demoStaffToken()) $('staffbar').classList.add('hidden'); else $('staffbar').classList.remove('hidden');
+}
+function demoStaffToken() { try { return sessionStorage.getItem('wilDemoStaffToken') || ''; } catch (e) { return ''; } }
+function renderAll() {
+  indexLogs(); renderRole(); renderNav();
+  document.querySelectorAll('.staffcol').forEach(e => e.classList.toggle('hidden', !isStaff()));
+  document.querySelectorAll('.coordcol').forEach(e => e.classList.toggle('hidden', !isCoord()));
+  try { renderMe(); } catch (e) { console.error(e); }
+  try { renderActs(); } catch (e) { console.error(e); }
+  if (isStaff()) { [renderDash, renderRev, renderStu, renderPar, renderRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
+  if (isCoord()) { [renderSet, renderEvalRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
+}
+// ================= STUDENT =================
+function renderMe() {
+  const signed = !!myEmail && (D._me || {}).email;
+  $('me-find').classList.toggle('hidden', !!signed); $('me-login').classList.toggle('hidden', !!signed); $('me-in').classList.toggle('hidden', !signed);
+  if (!signed) {
+    return;
+  }
+  const mine = (D._me.students || []).map(id => get('students', id)).filter(Boolean);
+  $('me-pick-wrap').classList.toggle('hidden', mine.length < 2);
+  fill($('me-pick'), mine.map(s => ({ value: s.id, text: progName(s.programmeId) + ' Yr ' + (s.year || 1) })));
+  if (curStudent) $('me-pick').value = curStudent;
+  const s = get('students', curStudent);
+  if (!s) { $('me-name').textContent = 'No student record is linked to ' + myEmail; $('me-sub').textContent = 'Ask your WIL coordinator to check your email on the student list.'; $('me-tiles').replaceChildren(); $('me-logs').replaceChildren(); return; }
+  const st = stuStats(s);
+  $('me-name').textContent = stuName(s);
+  $('me-sub').textContent = `${progName(s.programmeId)} · Year ${s.year || 1} · ${s.campus || 'campus not set'}${s.studentNo ? ' · ' + s.studentNo : ''}`;
+  const tiles = [['Approved WIL hours', fmtH(st.appr), 'c4'], ['Waiting for approval', fmtH(st.pend), 'c3'], ['Required this year', st.req ? fmtH(st.req) : 'not set', 'c1'], ['Complete', st.pct == null ? '—' : Math.round(st.pct * 100) + '%', 'c2'], ['WIL status', st.status, 'c6']];
+  $('me-tiles').replaceChildren(...tiles.map(([l, v, c]) => h('div', { class: 'tile' }, h('div', { class: 'lbl', text: l }), h('div', { class: 'big ' + c, text: v, style: String(v).length > 8 ? 'font-size:20px' : null }))));
+  $('me-track').replaceWith(Object.assign(track(st.pct, st.req ? st.pend / st.req : 0), { id: 'me-track' }));
+  renderElectives(s, $('el-card'), $('el-list'), $('el-note'));
+  renderMyActs(s);
+  // log form
+  fill($('w-course'), courseOpts(s.programmeId, 'Choose the course', Number(s.year || 1), stuCourses(s)));
+  fillActsForStudent(s);
+  fill($('w-place'), partnerOpts('Choose the workplace')); syncLoc();
+  // entries
+  const ls = (LOGS_BY_STU[s.id] || []).slice().sort((a, b) => String(b.date || b.createdAt).localeCompare(String(a.date || a.createdAt)));
+  $('me-logs').replaceChildren(...(ls.length ? ls.map(l => logCard(l, 'student')) : [h('p', { class: 'muted', text: 'No entries yet. Log your first WIL activity above.' })]));
+  const rs = reflState(s); $('rf-dl').disabled = !rs.ok; $('rf-note').textContent = rs.why;
+  renderEvals(s);
+  const todoN = evTodo(s); EV_TODO = todoN;
+  $('ev-remind').classList.toggle('hidden', !todoN); $('ev-remind-t').textContent = todoN ? `Please also complete your course and lecturer evaluations: ${todoN} course${todoN === 1 ? '' : 's'} still to evaluate this year. Your feedback is anonymous.` : '';
+}
+function renderElectives(s, card, box, note) {
+  const p = get('programmes', s.programmeId);
+  const els = p && Number(p.electivePct) ? (p.courses || []).filter(c => isElective(c) && Number(c.year) === Number(s.year || 1)) : [];
+  card.classList.toggle('hidden', !els.length);
+  if (!els.length) { box.replaceChildren(); return; }
+  if (note) note.textContent = `Tick the electives you are taking this year. Each needs at least ${p.electivePct}% of its notional hours as WIL; your required hours add up from your choices.`;
+  const ls = (LOGS_BY_STU[s.id] || []).filter(l => l.status === 'approved');
+  const chosen = new Set(s.electives || []);
+  if (box.dataset.sid === s.id && box.dataset.v === JSON.stringify([...chosen]) && box.children.length === els.length) return;
+  box.dataset.sid = s.id; box.dataset.v = JSON.stringify([...chosen]);
+  box.replaceChildren(...els.map(c => { const done = ls.filter(l => l.courseCode === c.code).reduce((t, l) => t + (Number(l.hours) || 0), 0); return h('label', { style: 'flex-direction:row;align-items:center;gap:8px;font-size:13.5px;color:var(--fg)' }, h('input', { type: 'checkbox', value: c.code, checked: chosen.has(c.code) ? true : null, style: 'width:auto' }), document.createTextNode(`${c.code} ${c.title} · minimum ${electiveMin(p, c)} WIL hrs` + (chosen.has(c.code) ? ` · ${fmtH(done)} approved` : ''))); }));
+}
+const pickedElectives = box => [...box.querySelectorAll('input[type=checkbox]')].filter(i => i.checked).map(i => i.value);
+$('el-save').addEventListener('click', ev => run(ev.currentTarget, $('el-msg'), async () => { apply(await API('setElectives', A(), curStudent, pickedElectives($('el-list')))); }, 'Electives saved; your required hours are updated.'));
+// ---------- reflections as a Word document ----------
+/** The download opens once every WIL entry has been reviewed (nothing waiting) and every activity the student logged is marked Complete. */
+function reflState(s) {
+  const ls = (LOGS_BY_STU[s.id] || []).filter(l => l.status !== 'rejected');
+  if (!ls.length) return { ok: false, why: 'Your reflections can be downloaded as a Word document once your WIL activities are concluded.' };
+  const pend = ls.filter(l => l.status === 'pending').length;
+  const open = [...new Set(ls.map(l => l.activityId))].map(id => get('activities', id)).filter(a => a && a.status !== 'Complete');
+  if (!pend && !open.length) return { ok: true, why: 'All your WIL activities are concluded: you can download your reflections.' };
+  const bits = [];
+  if (pend) bits.push(pend + (pend === 1 ? ' entry is' : ' entries are') + ' waiting for approval');
+  if (open.length) bits.push(open.length + (open.length === 1 ? ' activity is' : ' activities are') + ' not yet marked Complete by your coordinator');
+  return { ok: false, why: 'The Word download opens when all your WIL activities are concluded: ' + bits.join(' and ') + '.' };
+}
+const DOCX = (() => {
+  const XD = '<' + '?xml version="1.0" encoding="UTF-8" standalone="yes"?' + '>'; // built from parts: Google's page loader breaks on the literal text
+  const x = v => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const run = (t, o = {}) => '<w:r><w:rPr>' + (o.b ? '<w:b/>' : '') + (o.i ? '<w:i/>' : '') + (o.color ? '<w:color w:val="' + o.color + '"/>' : '') + (o.sz ? '<w:sz w:val="' + o.sz + '"/>' : '') + '</w:rPr><w:t xml:space="preserve">' + x(t) + '</w:t></w:r>';
+  const p = (content, style, extra = '') => '<w:p><w:pPr>' + (style ? '<w:pStyle w:val="' + style + '"/>' : '') + extra + '</w:pPr>' + content + '</w:p>';
+  const para = (t, style, o) => p(run(t, o), style);
+  const label = (k, v) => p(run(k + ': ', { b: true }) + run(v));
+  const img = (rid, cx, cy) => '<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:docPr id="1" name="eta logo"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="' + rid + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+  const styles = XD + '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="80"/></w:pPr><w:rPr><w:b/><w:color w:val="1F3A5F"/><w:sz w:val="40"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="360" w:after="120"/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="2" w:color="E5007E"/></w:pBdr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="1F3A5F"/><w:sz w:val="30"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="333333"/><w:sz w:val="24"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="360"/><w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="BBBBBB"/></w:pBdr></w:pPr></w:style></w:styles>';
+  function build(bodyXml, logo) {
+    const doc = XD + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>' + bodyXml + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>';
+    const files = [
+      ['[Content_Types].xml', XD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'],
+      ['_rels/.rels', XD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+      ['word/_rels/document.xml.rels', XD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + (logo ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/>' : '') + '</Relationships>'],
+      ['word/document.xml', doc], ['word/styles.xml', styles]];
+    if (logo) files.push(['word/media/logo.png', logo]);
+    return new Blob([XL.zip(files)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  }
+  return { build, p, para, run, label, img };
+})();
+function reflectionsDocx(s) {
+  const D_ = DOCX, out = [];
+  let logo = null;
+  try {
+    // the page logo has white lettering (made for the dark header): turn the white into eta navy for a white page
+    const im = document.querySelector('img[alt="eta"]'); let src = (im || {}).src || '';
+    try { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+      for (let i = 0; i < px.length; i += 4) { const r = px[i], gg = px[i + 1], b = px[i + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b); if (px[i + 3] > 0 && mn > 200 && mx - mn < 30) { px[i] = 0x1F; px[i + 1] = 0x3A; px[i + 2] = 0x5F; } }
+      g.putImageData(d, 0, 0); src = c.toDataURL('image/png'); } catch (e) {}
+    const b = atob(src.split(',')[1] || ''); logo = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) logo[i] = b.charCodeAt(i); if (!logo.length) logo = null;
+  } catch (e) { logo = null; }
+  if (logo) out.push(D_.img('rId2', 1828800, 954000));
+  const st = stuStats(s);
+  out.push(D_.para('My WIL reflections', 'Title'));
+  out.push(D_.label('Student', stuName(s) + (s.studentNo ? ' (' + s.studentNo + ')' : '')));
+  out.push(D_.label('Programme', progName(s.programmeId) + ', Year ' + (s.year || 1)));
+  out.push(D_.label('Campus', s.campus || '—'));
+  out.push(D_.label('Approved WIL hours', fmtH(st.appr) + (st.req ? ' of ' + fmtH(st.req) + ' required' : '')));
+  out.push(D_.label('Downloaded', new Date().toLocaleDateString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric' })));
+  const ls = (LOGS_BY_STU[s.id] || []).filter(l => l.status === 'approved').sort((a, b) => String(a.date || a.createdAt).localeCompare(String(b.date || b.createdAt)));
+  const byAct = {}; ls.forEach(l => { const k = l.own ? 'own:' + l.ownTitle : l.activityId; (byAct[k] = byAct[k] || []).push(l); });
+  Object.keys(byAct).forEach(aid => {
+    const group = byAct[aid], a = logAct(group[0]);
+    out.push(D_.para(a.title || 'WIL activity', 'Heading1'));
+    out.push(D_.label('Course', courseLabel(s.programmeId, a.courseCode)));
+    if (a.wilType) out.push(D_.label('WIL type', a.wilType));
+    if (a.period) out.push(D_.label('Period', a.period));
+    out.push(D_.label('Hours approved for this activity', fmtH(group.reduce((t, l) => t + (Number(l.hours) || 0), 0))));
+    group.forEach(l => {
+      const wp = l.partnerId && get('partners', l.partnerId);
+      out.push(D_.para([l.date || String(l.createdAt || '').slice(0, 10), fmtH(l.hours) + ' hrs', l.location === 'campus' ? 'On campus' : (wp ? wp.name : (l.workplace || ''))].filter(Boolean).join(' · '), 'Heading2'));
+      if (l.mentorName) out.push(D_.label('Mentor / supervisor', mentorText(l)));
+      String(l.reflection || '').split(/\n+/).filter(t => t.trim()).forEach(t => out.push(D_.para(t, 'Quote')));
+      (l.comments || []).forEach(c => out.push(D_.p(D_.run('Feedback from ' + c.by + ' (' + c.role + '): ', { b: true, color: '666666', sz: 20 }) + D_.run(c.text, { i: true, color: '666666', sz: 20 }))));
+    });
+  });
+  return DOCX.build(out.join(''), logo);
+}
+$('rf-dl').addEventListener('click', ev => run(ev.currentTarget, $('rf-msg'), async () => {
+  const s = get('students', curStudent); if (!s) throw new Error('no_student');
+  if (!reflState(s).ok) throw new Error('not_concluded');
+  const blob = reflectionsDocx(s), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `WIL reflections ${stuName(s)}.docx`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}, 'Your Word document is downloading.'));
+function renderMyActs(s) {
+  const only = stuCourses(s);
+  const acts = list('activities').filter(a => !a.archived && a.programmeId === s.programmeId && (!a.campus || !s.campus || a.campus === s.campus) && (!only || only.includes(a.courseCode))).sort((a, b) => String(a.courseCode).localeCompare(String(b.courseCode)) || String(a.title).localeCompare(String(b.title)));
+  const mine = LOGS_BY_STU[s.id] || [];
+  $('ma-list').replaceChildren(...(acts.length ? acts.map(a => { const ls = mine.filter(l => l.activityId === a.id), ap = ls.filter(l => l.status === 'approved').reduce((t, l) => t + (Number(l.hours) || 0), 0), part = a.partnerId && get('partners', a.partnerId);
+    return h('div', { class: 'entry' }, h('div', { class: 'top' }, h('div', null, h('b', { text: a.title }), h('div', { class: 'kind', text: [courseLabel(a.programmeId, a.courseCode), a.wilType, a.period, a.plannedHours ? 'about ' + a.plannedHours + ' hrs' : '', locText(a) + (part ? ': ' + part.name : '')].filter(Boolean).join(' · ') })),
+      h('div', { class: 'actions' }, h('span', { class: 'badge ' + (a.status === 'Complete' ? 'b-complete' : 'b-progress'), text: a.status || 'Planned' }), h('span', { class: 'pill', text: ls.length ? fmtH(ap) + ' hrs approved' : 'not logged yet' }))),
+      a.description ? h('div', { class: 'kind', text: a.description }) : null); }) : [h('p', { class: 'muted', text: 'No WIL activities have been set up for your programme yet. You can still log WIL you did yourself: choose your course, then "Other WIL activity".' })]));
+}
+function fillActsForStudent(s) {
+  const code = $('w-course').value, keepAct = $('w-act').value === '_own' ? '_own' : '';
+  const acts = list('activities').filter(a => !a.archived && a.programmeId === s.programmeId && (!a.campus || !s.campus || a.campus === s.campus) && (!code || a.courseCode === code)).sort((a, b) => String(a.title).localeCompare(String(b.title)));
+  const dup = t => acts.filter(x => x.title === t).length > 1;
+  fill($('w-act'), [{ value: '', text: !code ? 'Choose a course first' : acts.length ? 'Choose the WIL activity' : 'No WIL activity set up for this course: choose Other' }].concat(acts.map(a => ({ value: a.id, text: a.title + (dup(a.title) && (a.venue || a.partnerId) ? ' – ' + (a.partnerId && get('partners', a.partnerId) ? get('partners', a.partnerId).name : a.venue) : '') + (a.wilType ? ' (' + a.wilType + ')' : '') }))));
+  if ($('w-course').value) $('w-act').append(h('option', { value: '_own', text: 'Other WIL activity (not on this list): add your own' }));
+  if (keepAct) $('w-act').value = keepAct;
+  showActInfo();
+}
+function showActInfo() {
+  const own = $('w-act').value === '_own';
+  document.querySelectorAll('.w-own').forEach(e => e.classList.toggle('hidden', !own));
+  if (own && !$('w-otype').options.length) fill($('w-otype'), listOpts('wilTypes'), false);
+  if (own) $('w-loc').value = 'workplace';
+  $('w-loc').querySelector('option[value=campus]').disabled = own;
+  $('w-ownnote').classList.toggle('hidden', !own);
+  const a = get('activities', $('w-act').value);
+  $('w-info').replaceChildren(...(a ? [h('b', { text: a.title }), document.createTextNode(` · ${a.wilType || ''}${a.period ? ' · ' + a.period : ''}${a.plannedHours ? ' · about ' + a.plannedHours + ' hrs expected' : ''}${a.staffLead && a.staffLead !== 'N/A' ? ' · lead: ' + a.staffLead : ''}`), a.description ? h('div', { class: 'refl', style: 'margin-top:6px', text: a.description }) : null] : []));
+  if (a && !editLog) {
+    const loc = a.location || (a.partnerId ? 'workplace' : '');
+    if (loc) $('w-loc').value = loc;
+    if (a.partnerId) $('w-place').value = a.partnerId;
+    if (a.mentorName && !$('w-mname').value) { $('w-mname').value = a.mentorName; $('w-mphone').value = a.mentorPhone || ''; $('w-memail').value = a.mentorEmail || ''; }
+  }
+  syncLoc();
+}
+function syncLoc() { const wp = $('w-loc').value === 'workplace'; document.querySelectorAll('.w-wp').forEach(e => e.classList.toggle('hidden', !wp)); if (!wp) $('np-box').classList.add('hidden'); }
+$('w-loc').addEventListener('change', syncLoc);
+$('w-place').addEventListener('change', () => { const p = get('partners', $('w-place').value); if (p && !$('w-mname').value.trim()) { $('w-mname').value = p.contact || ''; $('w-mphone').value = p.mobile || ''; $('w-memail').value = p.email || ''; } });
+$('w-refl').addEventListener('input', () => { const n = ($('w-refl').value.match(/\S+/g) || []).length; $('w-words').textContent = n + (n === 1 ? ' word' : ' words'); });
+function calcTotal() { const t = (Number($('w-sess').value) || 0) * (Number($('w-each').value) || 0); $('w-total').textContent = fmtH(t); }
+function resetLogForm() { editLog = ''; $('w-title').textContent = 'Log a WIL activity'; $('w-save').textContent = 'Submit for approval'; $('w-cancel').classList.add('hidden'); $('w-refl').value = ''; $('w-each').value = ''; $('w-sess').value = '1'; $('w-date').value = ''; setRate($('w-rate'), $('w-rnote'), null); calcTotal(); $('w-refl').dispatchEvent(new Event('input')); }
+function startEditLog(l) {
+  editLog = l.id; tab = 'me';
+  const a = get('activities', l.activityId);
+  $('w-course').value = l.own ? l.courseCode : (a ? a.courseCode : ''); fillActsForStudent(get('students', curStudent)); $('w-act').value = l.own ? '_own' : l.activityId; showActInfo();
+  if (l.own) { $('w-otitle').value = l.ownTitle || ''; $('w-otype').value = l.ownType || ''; }
+  $('w-date').value = l.date || ''; $('w-sess').value = l.sessions || 1; $('w-each').value = l.hoursEach || ''; $('w-loc').value = l.location || (l.partnerId ? 'workplace' : 'campus'); $('w-place').value = l.partnerId || ''; $('w-mname').value = l.mentorName || ''; $('w-mphone').value = l.mentorPhone || ''; $('w-memail').value = l.mentorEmail || ''; syncLoc(); $('w-refl').value = l.reflection || '';
+  setRate($('w-rate'), $('w-rnote'), l.studentRating); calcTotal(); $('w-refl').dispatchEvent(new Event('input'));
+  $('w-title').textContent = 'Change your WIL entry'; $('w-save').textContent = 'Save and resubmit'; $('w-cancel').classList.remove('hidden');
+  $('w-title').scrollIntoView({ behavior: 'smooth' });
+}
+function logCard(l, mode) {
+  const a = logAct(l), s = get('students', l.studentId) || {};
+  const st = LST[l.status] || LST.pending;
+  const head = h('div', { class: 'top' },
+    h('div', null,
+      mode === 'student' ? null : h('div', null, h('b', { text: stuName(s) }), h('span', { class: 'kind', text: ` · ${progCode(s.programmeId)} Yr ${s.year || 1} · ${s.campus || ''}${s.studentNo ? ' · ' + s.studentNo : ''}` })),
+      h('div', null, h('b', { text: (a.title || '(activity removed)') + (a.own ? ' (own WIL activity)' : '') }), h('span', { class: 'kind', text: ' · ' + courseLabel(l.programmeId || s.programmeId, l.courseCode || a.courseCode) + (a.wilType ? ' · ' + a.wilType : '') })),
+      h('div', { class: 'kind', text: `${l.date ? fmtDate(l.date) + ' · ' : ''}${l.sessions || 1} × ${fmtH(l.hoursEach)} h = ` }, h('b', { text: fmtH(l.hours) + ' hours', style: 'color:#FFA25E' }), document.createTextNode(l.location === 'campus' ? ' · on campus' : (l.partnerId && get('partners', l.partnerId) ? ' · at ' + get('partners', l.partnerId).name : (l.workplace ? ' · at ' + l.workplace : '')))), l.mentorName ? h('div', { class: 'kind', text: 'Mentor / supervisor: ' + mentorText(l) }) : null),
+    h('div', { class: 'actions', style: 'align-items:flex-start' }, h('span', { class: 'badge ' + st[1], text: st[0] })));
+  const box = h('div', { class: 'entry' }, head, h('div', { class: 'refl', text: l.reflection || '' }));
+  if (l.studentRating) box.append(h('div', { class: 'kind' }, 'Student rating: ', ...RATE_ITEMS.map(([k, t]) => l.studentRating[k] ? h('span', { class: 'pill', text: t.split(' ')[0] + ' ' + l.studentRating[k] + '/5' }) : null), l.studentRating.note ? h('span', { text: ' “' + l.studentRating.note + '”' }) : null));
+  (l.comments || []).forEach(c => box.append(h('div', { class: 'comment ' + (c.role || '') }, h('b', { text: c.by }), h('span', { class: 'kind', text: ` (${c.role || 'staff'}${c.kind ? ', ' + c.kind : ''}) · ${fmtDate(c.at)}` }), h('div', { text: c.text }))));
+  if (l.reviewedBy && l.status !== 'pending') box.append(h('div', { class: 'kind', text: (l.status === 'approved' ? 'Approved' : 'Rejected') + ' by ' + l.reviewedBy + ' on ' + fmtDate(l.reviewedAt) }));
+  const acts = h('div', { class: 'actions' });
+  if (mode === 'student' && l.status !== 'approved') {
+    acts.append(h('button', { type: 'button', class: 'small', text: 'Change', onclick: () => startEditLog(l) }));
+    acts.append(h('button', { type: 'button', class: 'small bad', text: 'Delete', onclick: ev => { const b = ev.currentTarget; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Confirm delete'; return; } run(b, null, async () => apply(await API('deleteLog', A(), l.id))); } }));
+  }
+  if (mode === 'staff') {
+    const note = h('input', { maxlength: '2000', placeholder: 'Comment for the student (optional when approving)', style: 'flex:1;min-width:220px' });
+    const msg = h('p', { class: 'msg' });
+    acts.append(note);
+    acts.append(h('button', { type: 'button', class: 'small', text: 'Comment', onclick: ev => { if (!note.value.trim()) { note.focus(); return; } run(ev.currentTarget, msg, async () => apply(await API('commentLog', A(), l.id, note.value)), 'Comment saved.'); } }));
+    if (isCoord()) {
+      if (l.status !== 'approved') acts.append(h('button', { type: 'button', class: 'small ok', text: 'Approve hours', onclick: ev => run(ev.currentTarget, msg, async () => apply(await API('reviewLog', A(), l.id, 'approved', note.value)), 'Approved.') }));
+      if (l.status !== 'rejected') acts.append(h('button', { type: 'button', class: 'small bad', text: 'Reject', onclick: ev => { if (!note.value.trim()) { setMsg(msg, 'Add a comment so the student knows what to change.', 'err'); note.focus(); return; } run(ev.currentTarget, msg, async () => apply(await API('reviewLog', A(), l.id, 'rejected', note.value)), 'Rejected; the student can change and resubmit.'); } }));
+      if (l.status !== 'pending') acts.append(h('button', { type: 'button', class: 'small', text: 'Back to waiting', onclick: ev => run(ev.currentTarget, msg, async () => apply(await API('reviewLog', A(), l.id, 'pending', '')), '') }));
+    }
+    box.append(acts, msg); return box;
+  }
+  if (acts.children.length) box.append(acts);
+  return box;
+}
+// student events
+['f-campus', 'f-prog'].forEach(id => $(id).addEventListener('change', renderMe));
+$('reg-open').addEventListener('click', () => { $('reg-box').classList.toggle('hidden'); fill($('reg-campus'), campusOpts('Choose your campus'), false); fill($('reg-prog'), progOpts('Choose your programme'), false); if ($('f-campus').value) $('reg-campus').value = $('f-campus').value; });
+$('reg-go').addEventListener('click', ev => {
+  const d = { campus: $('reg-campus').value, programmeId: $('reg-prog').value, year: $('reg-year').value, studentNo: $('reg-no').value.trim(), first: $('reg-first').value.trim(), last: $('reg-last').value.trim(), email: $('reg-email').value.trim(), password: $('reg-password').value };
+  if (!d.campus || !d.programmeId) return setMsg($('reg-msg'), 'Choose your campus and programme.', 'err');
+  if (!d.studentNo || !d.first || !d.last) return setMsg($('reg-msg'), 'Type your student number, first name and surname.', 'err');
+  run(ev.currentTarget, $('reg-msg'), async () => { const r = await API('registerStudent', d); $('reg-password').value = ''; $('reg-box').classList.add('hidden'); return r; }, r => 'Verification email sent to ' + r.email + '.');
+});
+$('f-go').addEventListener('click', ev => {
+  const em = $('f-email').value.trim(), password = $('f-password').value;
+  if (!em) return setMsg($('f-msg'), 'Type the email already added by your WIL manager or coordinator.', 'err');
+  run(ev.currentTarget, $('f-msg'), async () => { const r = await API('registerAccount', em, password); $('f-password').value = ''; return r; }, r => 'Verification email sent to ' + r.email + '. Open its secure link, then return here to sign in.');
+});
+$('l-go').addEventListener('click', ev => run(ev.currentTarget, $('l-msg'), async () => {
+  const r = await API('signIn', $('l-email').value, $('l-password').value); $('l-password').value = '';
+  if (r.staff) { staffToken = r.token; try { sessionStorage.setItem('wilStaffToken', staffToken); } catch (e) {} tab = 'dash'; }
+  else setToken(r.token, r.email);
+  await refresh(); return r;
+}, r => r.staff ? 'Staff account signed in.' : 'Logged in.'));
+$('l-forgot').addEventListener('click', ev => { if (!$('l-email').value.trim()) { $('l-email').focus(); return setMsg($('l-msg'), 'Type your email first.', 'err'); } run(ev.currentTarget, $('l-msg'), async () => { await API('requestPasswordReset', $('l-email').value); }, 'If an account exists for this email, a secure reset link is on its way. Check your spam folder too.'); });
+$('rs-go').addEventListener('click', ev => run(ev.currentTarget, $('l-msg'), async () => { const r = await API('confirmPasswordReset', $('rs-code').value, $('rs-password').value); $('rs-password').value = ''; $('rs-box').classList.add('hidden'); try { history.replaceState({}, '', location.pathname); } catch (x) {} return r; }, r => 'Password updated for ' + r.email + '. You can now sign in.'));
+$('me-out').addEventListener('click', async () => { try { await API('signOut', token); } catch (e) {} setToken('', ''); curStudent = ''; await refresh(); });
+$('me-pick').addEventListener('change', () => { curStudent = $('me-pick').value; renderMe(); });
+$('w-course').addEventListener('change', () => fillActsForStudent(get('students', curStudent)));
+$('w-act').addEventListener('change', showActInfo);
+['w-sess', 'w-each'].forEach(id => $(id).addEventListener('input', calcTotal));
+$('w-addplace').addEventListener('click', () => $('np-box').classList.toggle('hidden'));
+$('np-save').addEventListener('click', ev => {
+  const d = { name: $('np-name').value, type: $('np-type').value, town: $('np-town').value, contact: $('np-contact').value, email: $('np-email').value, mobile: $('np-mobile').value, campus: (get('students', curStudent) || {}).campus || '' };
+  if (!d.name.trim()) return setMsg($('np-msg'), 'Type the workplace name.', 'err');
+  run(ev.currentTarget, $('np-msg'), async () => { const v = await API('addWorkplace', A(), d); apply(v); if (v._result) $('w-place').value = v._result.id; ['np-name', 'np-town', 'np-contact', 'np-email', 'np-mobile'].forEach(i => $(i).value = ''); setTimeout(() => $('np-box').classList.add('hidden'), 2500); return v._result; }, r => r && r.existing ? 'This workplace was already on the list; it is now selected.' : 'Workplace added and selected. Your coordinator will approve the site.');
+});
+$('w-cancel').addEventListener('click', resetLogForm);
+$('w-save').addEventListener('click', ev => {
+  const s = get('students', curStudent);
+  if (!$('w-act').value) return setMsg($('w-msg'), 'Choose the WIL activity.', 'err');
+  if ($('w-act').value === '_own' && !$('w-otitle').value.trim()) return setMsg($('w-msg'), 'Type the name of your own WIL activity.', 'err');
+  if (!(Number($('w-each').value) > 0)) return setMsg($('w-msg'), 'Type the hours per session.', 'err');
+  if ($('w-refl').value.trim().length < 20) return setMsg($('w-msg'), 'Write a reflection of at least a few sentences.', 'err');
+  const wp = $('w-loc').value === 'workplace';
+  if (wp && !$('w-place').value) return setMsg($('w-msg'), 'Choose the workplace, or add it with "Add a new workplace".', 'err');
+  if (wp && !$('w-mname').value.trim()) return setMsg($('w-msg'), 'Type the name of your mentor / supervisor at the workplace.', 'err');
+  if (wp && !$('w-mphone').value.trim() && !$('w-memail').value.trim()) return setMsg($('w-msg'), 'Give a phone number or email for your mentor / supervisor, so your hours can be verified.', 'err');
+  if ($('w-act').value === '_own' && !wp) return setMsg($('w-msg'), ERR.own_place, 'err');
+  const d = { studentId: s.id, activityId: $('w-act').value, courseCode: $('w-course').value, ownTitle: $('w-otitle').value, ownType: $('w-otype').value, date: $('w-date').value, sessions: $('w-sess').value, hoursEach: $('w-each').value, location: wp ? 'workplace' : 'campus', partnerId: wp ? $('w-place').value : '', mentorName: wp ? $('w-mname').value : '', mentorPhone: wp ? $('w-mphone').value : '', mentorEmail: wp ? $('w-memail').value : '', reflection: $('w-refl').value, studentRating: readRate($('w-rate'), $('w-rnote')) };
+  run(ev.currentTarget, $('w-msg'), async () => { apply(await API('saveLog', A(), editLog, d)); resetLogForm(); }, 'Submitted. Your coordinator will approve the hours.');
+});
+// ================= ACTIVITIES =================
+function syncAfLoc() { const wp = $('af-loc').value === 'workplace'; document.querySelectorAll('.af-wp').forEach(e => e.classList.toggle('hidden', !wp)); }
+$('af-loc').addEventListener('change', syncAfLoc);
+$('af-partner').addEventListener('change', () => { const p = get('partners', $('af-partner').value); if (p && !$('af-mname').value.trim()) { $('af-mname').value = p.contact || ''; $('af-mphone').value = p.mobile || ''; $('af-memail').value = p.email || ''; } });
+const logAct = l => l.own ? { title: l.ownTitle, wilType: l.ownType, courseCode: l.courseCode, own: true } : (get('activities', l.activityId) || {});
+const locText = x => x.location === 'campus' ? 'On campus' : (x.location === 'workplace' || x.partnerId ? 'At a workplace' : '');
+const mentorText = x => [x.mentorName, x.mentorPhone, x.mentorEmail].filter(Boolean).join(' · ');
+function renderActs() {
+  fill($('a-prog'), progOpts('All programmes')); fill($('a-course'), courseOpts($('a-prog').value, 'All courses')); fill($('a-campus'), campusOpts('All campuses')); fill($('a-type'), listOpts('wilTypes', 'All WIL types'));
+  $('a-new').classList.toggle('hidden', !isCoord());
+  const P = $('a-prog').value, C = $('a-course').value, Cm = $('a-campus').value, T = $('a-type').value;
+  const rates = list('arate');
+  let acts = list('activities').filter(a => !a.archived && (!P || a.programmeId === P) && (!C || a.courseCode === C) && (!Cm || !a.campus || a.campus === Cm) && (!T || a.wilType === T));
+  acts.sort((a, b) => (progCode(a.programmeId) + a.courseCode + a.title).localeCompare(progCode(b.programmeId) + b.courseCode + b.title));
+  const logs = list('logs');
+  $('a-rows').replaceChildren(...(acts.length ? acts.map(a => {
+    const ls = logs.filter(l => l.activityId === a.id), ap = ls.filter(l => l.status === 'approved').reduce((t, l) => t + (Number(l.hours) || 0), 0) + (Number(a.legacyHours) || 0);
+    const sm = mean(ls.map(l => rMean(l.studentRating)).filter(x => x != null)), tm = mean(rates.filter(r => r.activityId === a.id).map(rMean).filter(x => x != null));
+    const part = a.partnerId && get('partners', a.partnerId);
+    const actions = h('td', { class: 'staffcol' + (isStaff() ? '' : ' hidden') }, h('div', { class: 'actions' },
+      isCoord() ? h('button', { type: 'button', class: 'small', text: 'Edit', onclick: () => openActForm(a) }) : null,
+      h('button', { type: 'button', class: 'small', text: 'Rate', onclick: () => openRate(a) }),
+      h('button', { type: 'button', class: 'small', text: 'Entries', onclick: () => { tab = 'rev'; $('r-status').value = ''; $('r-prog').value = a.programmeId || ''; renderRev(); $('r-course').value = a.courseCode || ''; renderAll(); } })));
+    return h('tr', null,
+      h('td', null, h('div', { text: a.courseCode || '—' }), h('div', { class: 'kind', text: progCode(a.programmeId) + (courseOf(a.programmeId, a.courseCode) ? ' · ' + courseOf(a.programmeId, a.courseCode).title : '') })),
+      h('td', null, h('div', { text: a.title }), a.description ? h('div', { class: 'kind', text: a.description.slice(0, 160) + (a.description.length > 160 ? '…' : '') }) : null, a.legacy ? h('div', { class: 'kind', text: 'From the old WIL dashboard' + (a.legacyHours ? ' (' + a.legacyHours + ' hrs recorded there)' : '') }) : null),
+      h('td', null, h('span', { class: 'badge b-info', text: a.wilType || '—' })),
+      h('td', { text: a.campus || 'All campuses' }),
+      h('td', null, h('div', { text: a.period || '—' }), h('div', { class: 'kind', text: [a.frequency, a.deliveryMode].filter(Boolean).join(' · ') })),
+      h('td', null, h('div', { text: a.staffLead && a.staffLead !== 'N/A' ? a.staffLead : '—' }), h('div', { class: 'kind', text: [locText(a), part ? part.name : (a.venue || '')].filter(Boolean).join(': ') }), a.mentorName ? h('div', { class: 'kind', text: 'Mentor: ' + mentorText(a) }) : null),
+      h('td', { class: 'num', text: a.plannedHours || '—' }),
+      h('td', { class: 'num staffcol' + (isStaff() ? '' : ' hidden'), text: ls.length }),
+      h('td', { class: 'num staffcol' + (isStaff() ? '' : ' hidden'), text: fmtH(ap) }),
+      h('td', { class: 'staffcol' + (isStaff() ? '' : ' hidden') }, h('div', { class: 'kind', text: 'Students: ' + (sm == null ? '—' : f2(sm)) }), h('div', { class: 'kind', text: 'Staff: ' + (tm == null ? '—' : f2(tm)) })),
+      actions);
+  }) : [h('tr', null, h('td', { colspan: 11, class: 'muted', text: 'No WIL activities match.' + (isCoord() ? ' Click “New WIL activity” to add one.' : '') }))]));
+  $('a-count').textContent = acts.length + ' activit' + (acts.length === 1 ? 'y' : 'ies') + ' shown.';
+}
+['a-prog', 'a-course', 'a-campus', 'a-type'].forEach(id => $(id).addEventListener('change', () => { if (id === 'a-prog') $('a-course').value = ''; renderActs(); }));
+function openActForm(a) {
+  editAct = a ? a.id : '';
+  $('a-form').classList.remove('hidden'); $('af-title').textContent = a ? 'Change WIL activity' : 'New WIL activity'; $('af-del').classList.toggle('hidden', !a);
+  fill($('af-prog'), progOpts(), false); $('af-prog').value = a ? a.programmeId : ($('a-prog').value || (progs()[0] || {}).id || '');
+  fill($('af-course'), courseOpts($('af-prog').value, 'Choose the course'), false); $('af-course').value = a ? a.courseCode : ($('a-course').value || '');
+  if (a && a.courseCode && $('af-course').value !== a.courseCode) { $('af-course').append(h('option', { value: a.courseCode, text: a.courseCode + ' (not in programme plan)' })); $('af-course').value = a.courseCode; }
+  fill($('af-type'), listOpts('wilTypes'), false); fill($('af-campus'), campusOpts('All campuses'), false); fill($('af-freq'), listOpts('frequencies', '—'), false); fill($('af-mode'), listOpts('deliveryModes', '—'), false);
+  fill($('af-status'), listOpts('statuses', '—'), false); fill($('af-risk'), listOpts('risks', '—'), false); fill($('af-partner'), partnerOpts('—'), false);
+  const v = a || { campus: staff && staff.campus || '', status: 'Planned' };
+  const set = (id, val) => { const el = $(id); if (el.tagName === 'SELECT' && val && ![...el.options].some(o => o.value === val)) el.append(h('option', { value: val, text: val })); el.value = val == null ? '' : val; };
+  set('af-titlei', v.title); set('af-type', v.wilType || (S().wilTypes || [])[0]); set('af-campus', v.campus || ''); set('af-period', v.period); set('af-freq', v.frequency || ''); set('af-mode', v.deliveryMode || '');
+  set('af-lead', v.staffLead); set('af-partner', v.partnerId || ''); set('af-loc', v.location || (v.partnerId ? 'workplace' : '')); set('af-mname', v.mentorName); set('af-mphone', v.mentorPhone); set('af-memail', v.mentorEmail); syncAfLoc(); set('af-venue', v.venue); set('af-hours', v.plannedHours); set('af-n', v.plannedStudents); set('af-status', v.status || ''); set('af-risk', v.risk || '');
+  set('af-lo', v.learningOutcome); set('af-desc', v.description); set('af-notes', v.notes);
+  setMsg($('af-msg'), ''); $('a-form').scrollIntoView({ behavior: 'smooth' });
+}
+$('a-new').addEventListener('click', () => openActForm(null));
+$('af-prog').addEventListener('change', () => fill($('af-course'), courseOpts($('af-prog').value, 'Choose the course'), false));
+$('af-cancel').addEventListener('click', () => $('a-form').classList.add('hidden'));
+$('af-save').addEventListener('click', ev => {
+  const d = { programmeId: $('af-prog').value, courseCode: $('af-course').value, title: $('af-titlei').value.trim(), wilType: $('af-type').value, campus: $('af-campus').value, period: $('af-period').value, frequency: $('af-freq').value, deliveryMode: $('af-mode').value, staffLead: $('af-lead').value, location: $('af-loc').value, partnerId: $('af-loc').value === 'campus' ? '' : $('af-partner').value, mentorName: $('af-loc').value === 'workplace' ? $('af-mname').value : '', mentorPhone: $('af-loc').value === 'workplace' ? $('af-mphone').value : '', mentorEmail: $('af-loc').value === 'workplace' ? $('af-memail').value : '', venue: $('af-venue').value, plannedHours: $('af-hours').value === '' ? '' : Number($('af-hours').value), plannedStudents: $('af-n').value === '' ? '' : Number($('af-n').value), status: $('af-status').value, risk: $('af-risk').value, learningOutcome: $('af-lo').value, description: $('af-desc').value, notes: $('af-notes').value };
+  if (!d.programmeId || !d.courseCode) return setMsg($('af-msg'), 'Choose the programme and course.', 'err');
+  if (!d.title) return setMsg($('af-msg'), 'Type the activity title.', 'err');
+  run(ev.currentTarget, $('af-msg'), async () => { apply(await API('save', A(), 'activities', editAct, d)); $('a-form').classList.add('hidden'); }, 'Saved.');
+});
+$('af-del').addEventListener('click', ev => { const b = ev.currentTarget; const n = list('logs').filter(l => l.activityId === editAct).length; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = n ? `Confirm: hide it (${n} student entries are kept)` : 'Confirm delete'; return; } delete b.dataset.arm; b.textContent = 'Delete activity'; run(b, $('af-msg'), async () => { apply(n ? await API('save', A(), 'activities', editAct, { archived: true }) : await API('save', A(), 'activities', editAct, null)); $('a-form').classList.add('hidden'); }); });
+function openRate(a) {
+  rateAct = a.id; $('ar-box').classList.remove('hidden'); $('ar-title').textContent = 'Rate: ' + a.title;
+  const mineR = list('arate').find(r => r.activityId === a.id && r.by === staff.name);
+  setRate($('ar-rate'), $('ar-note'), mineR); setMsg($('ar-msg'), mineR ? 'You rated this on ' + fmtDate(mineR.at) + '; saving replaces it.' : '');
+  $('ar-box').scrollIntoView({ behavior: 'smooth' });
+}
+$('ar-cancel').addEventListener('click', () => $('ar-box').classList.add('hidden'));
+$('ar-save').addEventListener('click', ev => run(ev.currentTarget, $('ar-msg'), async () => apply(await API('rateActivity', A(), rateAct, readRate($('ar-rate'), $('ar-note')))), 'Rating saved. Thank you.'));
+// ================= DASHBOARD =================
+function filtStudents(cm, pg, yr) { return list('students').filter(s => !s.archived && (!cm || s.campus === cm) && (!pg || s.programmeId === pg) && (!yr || String(s.year || 1) === yr)); }
+function tiles(el, arr) { el.replaceChildren(...arr.map(([l, v, c, sub]) => h('div', { class: 'tile' }, h('div', { class: 'lbl', text: l }), h('div', { class: 'big ' + (c || ''), text: v }), sub ? h('div', { class: 'sub', text: sub }) : null))); }
+function renderDash() {
+  fill($('d-campus'), campusOpts('All campuses')); fill($('d-prog'), progOpts('All programmes'));
+  const cm = $('d-campus').value, pg = $('d-prog').value, yr = $('d-year').value;
+  const ss = filtStudents(cm, pg, yr), stats = ss.map(s => Object.assign({ s }, stuStats(s)));
+  const cnt = k => stats.filter(x => x.status === k).length;
+  const withReq = stats.filter(x => x.req > 0);
+  tiles($('d-students'), [['Total students', ss.length, 'c1', ss.filter(s => s.email).length + ' have logged in'], ['WIL in progress', cnt('In progress'), 'c2'], ['WIL complete', cnt('Complete'), 'c4'], ['Not started', cnt('Not started'), 'c5', 'at risk'], ['Withdrawn', cnt('Withdrawn'), 'c6'], ['Average % of required hrs', withReq.length ? Math.round(mean(withReq.map(x => x.pct)) * 100) + '%' : '—', 'c3', withReq.length ? 'of ' + withReq.length + ' students with a target' : 'set required hours in Set-up']]);
+  const ids = new Set(ss.map(s => s.id));
+  const acts = list('activities').filter(a => !a.archived && (!cm || !a.campus || a.campus === cm) && (!pg || a.programmeId === pg));
+  const logs = list('logs').filter(l => ids.has(l.studentId));
+  const appr = logs.filter(l => l.status === 'approved').reduce((t, l) => t + (Number(l.hours) || 0), 0), pend = logs.filter(l => l.status === 'pending');
+  const legacy = acts.reduce((t, a) => t + (Number(a.legacyHours) || 0), 0);
+  const byType = t => acts.filter(a => (Array.isArray(t) ? t : [t]).includes(a.wilType)).length;
+  tiles($('d-acts'), [['WIL activities', acts.length, 'c1'], ['Approved WIL hours', fmtH(appr + (yr ? 0 : legacy)), 'c4', !yr && legacy ? 'incl. ' + fmtH(legacy) + ' hrs from the old dashboard' : 'from student entries'], ['Entries waiting', pend.length, 'c3', fmtH(pend.reduce((t, l) => t + (Number(l.hours) || 0), 0)) + ' hrs'], ['Guest speaker sessions', byType('Guest Speaker'), 'c2'], ['Site visits / job shadowing', byType(['Site Visit', 'Job Shadowing']), 'c6'], ['Simulated / service WIL', byType(['Simulated WIL', 'Service Learning']), 'c5'], ['Internships / workplace', byType(['Workplace Integration', 'Internship']), 'c1'], ['Research projects', byType('Research Project'), 'c2']]);
+  const ps = list('partners').filter(p => !cm || !p.campus || p.campus === cm);
+  tiles($('d-parts'), [['Partners / speakers', ps.length, 'c1'], ['Approved sites', ps.filter(p => p.siteStatus === 'Approved').length, 'c4'], ['Sites pending approval', ps.filter(p => p.siteStatus === 'In progress').length, 'c3'], ['Signed agreements', ps.filter(p => p.agreement === 'Yes').length, 'c2'], ['Guest speakers available', ps.filter(p => p.type === 'Speaker').length, 'c6'], ['High-priority partners', ps.filter(p => p.priority === 'High').length, 'c5']]);
+  $('d-prog-rows').replaceChildren(...progs().filter(p => !pg || p.id === pg).map(p => {
+    const sx = stats.filter(x => x.s.programmeId === p.id); const lg = logs.filter(l => sx.some(x => x.s.id === l.studentId));
+    const ap = sx.reduce((t, x) => t + x.appr, 0), rq = sx.reduce((t, x) => t + x.req, 0), wr = sx.filter(x => x.req > 0);
+    const avg = wr.length ? mean(wr.map(x => x.pct)) : null;
+    return h('tr', null, h('td', { text: p.name }), h('td', { class: 'num', text: sx.length }), h('td', { class: 'num', text: sx.filter(x => x.s.email).length }), h('td', { class: 'num', text: lg.length }), h('td', { class: 'num', text: lg.filter(l => l.status === 'pending').length }), h('td', { class: 'num', text: fmtH(ap) }), h('td', { class: 'num', text: rq ? fmtH(rq) : '—' }), h('td', { class: 'num', text: avg == null ? '—' : Math.round(avg * 100) + '%' }), h('td', null, track(avg, 0)));
+  }));
+  $('d-camp-rows').replaceChildren(...(S().campuses || []).filter(c => !cm || c === cm).map(c => {
+    const sx = stats.filter(x => x.s.campus === c); const lg = logs.filter(l => sx.some(x => x.s.id === l.studentId));
+    return h('tr', null, h('td', { text: c }), h('td', { class: 'num', text: sx.length }), h('td', { class: 'num', text: list('activities').filter(a => !a.archived && a.campus === c && (!pg || a.programmeId === pg)).length }), h('td', { class: 'num', text: lg.length }), h('td', { class: 'num', text: fmtH(lg.filter(l => l.status === 'approved').reduce((t, l) => t + (Number(l.hours) || 0), 0)) }), h('td', { class: 'num', text: sx.filter(x => x.status === 'Not started').length }), h('td', { class: 'num', text: sx.filter(x => x.status === 'In progress').length }), h('td', { class: 'num', text: sx.filter(x => x.status === 'Complete').length }));
+  }));
+}
+['d-campus', 'd-prog', 'd-year'].forEach(id => $(id).addEventListener('change', renderDash));
+// ================= ENTRIES / APPROVALS =================
+function renderRev() {
+  fill($('r-campus'), campusOpts('All campuses')); fill($('r-prog'), progOpts('All programmes')); fill($('r-course'), courseOpts($('r-prog').value, 'All courses'));
+  const st = $('r-status').value, cm = $('r-campus').value, pg = $('r-prog').value, co = $('r-course').value, q = $('r-search').value.trim().toLowerCase();
+  const ls = list('logs').filter(l => { const s = get('students', l.studentId) || {}; return (!st || l.status === st) && (!cm || s.campus === cm) && (!pg || s.programmeId === pg) && (!co || l.courseCode === co) && (!q || (stuName(s) + ' ' + (s.studentNo || '')).toLowerCase().includes(q)); }).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const shown = ls.slice(0, 150);
+  $('r-count').textContent = ls.length + ' entr' + (ls.length === 1 ? 'y' : 'ies') + (ls.length > 150 ? ' (first 150 shown; narrow the filters)' : '') + ' · ' + fmtH(ls.reduce((t, l) => t + (Number(l.hours) || 0), 0)) + ' hours';
+  $('r-list').replaceChildren(...(shown.length ? shown.map(l => logCard(l, 'staff')) : [h('p', { class: 'muted', text: 'No entries match.' })]));
+}
+['r-status', 'r-campus', 'r-prog', 'r-course'].forEach(id => $(id).addEventListener('change', () => { if (id === 'r-prog') $('r-course').value = ''; renderRev(); }));
+$('r-search').addEventListener('input', renderRev);
+// ================= STUDENTS =================
+function renderStu() {
+  fill($('s-campus'), campusOpts('All campuses')); fill($('s-prog'), progOpts('All programmes'));
+  const cm = $('s-campus').value, pg = $('s-prog').value, yr = $('s-year').value, stt = $('s-status').value, q = $('s-search').value.trim().toLowerCase();
+  const rows = filtStudents(cm, pg, yr).map(s => Object.assign({ s }, stuStats(s))).filter(x => (!stt || (stt === '_self' ? (x.s.selfRegistered && !x.s.verified) : x.status === stt)) && (!q || (stuName(x.s) + ' ' + (x.s.studentNo || '')).toLowerCase().includes(q))).sort((a, b) => stuName(a.s).localeCompare(stuName(b.s)));
+  const shown = rows.slice(0, 400);
+  $('s-rows').replaceChildren(...(shown.length ? shown.map(x => { const s = x.s, part = s.partnerId && get('partners', s.partnerId);
+    return h('tr', null, h('td', null, h('div', { text: stuName(s) }), h('div', { class: 'kind', text: s.studentNo || '' }), s.selfRegistered && !s.verified ? h('div', null, h('span', { class: 'badge b-pending', text: 'Self-registered: to confirm' }), isCoord() ? h('button', { type: 'button', class: 'small ok', text: 'Confirm', style: 'margin-left:4px', onclick: ev => run(ev.currentTarget, $('sm-msg'), async () => apply(await API('save', A(), 'students', s.id, { verified: true })), '') }) : null) : null), h('td', { text: s.campus || '—' }), h('td', null, h('div', { text: progCode(s.programmeId) }), stuCourses(s) ? h('div', { class: 'kind', text: stuCourses(s).length + ' course' + (stuCourses(s).length === 1 ? '' : 's') + ' only' }) : null), h('td', { class: 'num', text: s.year || 1 }),
+      h('td', null, h('div', { text: part ? part.name : '—' }), h('div', { class: 'kind', text: [s.orientation === 'Yes' ? 'oriented' : '', s.contract === 'Yes' ? 'contract' : '', part && part.siteStatus === 'Approved' ? 'site approved' : '', s.supervisor ? 'supervisor: ' + s.supervisor : ''].filter(Boolean).join(' · ') })),
+      h('td', { class: 'num', text: x.req ? fmtH(x.req) : '—' }), h('td', { class: 'num', text: fmtH(x.appr) }), h('td', { class: 'num', text: fmtH(x.pend) }), h('td', null, track(x.pct, x.req ? x.pend / x.req : 0), h('div', { class: 'kind', text: x.pct == null ? '' : Math.round(x.pct * 100) + '%' })),
+      h('td', null, h('span', { class: 'badge ' + STB[x.status], text: x.status }), s.risk === 'High' ? h('span', { class: 'badge b-high', text: 'High risk', style: 'margin-left:4px' }) : null),
+      h('td', { class: 'kind', text: s.email ? s.email : 'not yet' }),
+      h('td', { class: 'coordcol' + (isCoord() ? '' : ' hidden') }, h('button', { type: 'button', class: 'small', text: 'Monitor / edit', onclick: () => openStu(s) })));
+  }) : [h('tr', null, h('td', { colspan: 12, class: 'muted', text: list('students').length ? 'No students match.' : 'No students yet. Upload them in Set-up.' }))]));
+  $('s-count').textContent = rows.length + ' student' + (rows.length === 1 ? '' : 's') + (rows.length > 400 ? ' (first 400 shown)' : '') + '.';
+}
+['s-campus', 's-prog', 's-year', 's-status'].forEach(id => $(id).addEventListener('change', renderStu));
+$('s-search').addEventListener('input', renderStu);
+function openStu(s) {
+  editStu = s.id; $('sm-box').classList.remove('hidden'); $('sm-title').textContent = 'Monitoring: ' + stuName(s);
+  fill($('sm-campus'), campusOpts('—'), false); fill($('sm-prog'), progOpts(), false); fill($('sm-partner'), partnerOpts('—'), false);
+  const m = { 'sm-no': 'studentNo', 'sm-first': 'first', 'sm-last': 'last', 'sm-campus': 'campus', 'sm-prog': 'programmeId', 'sm-year': 'year', 'sm-email': 'email', 'sm-req': 'requiredHours', 'sm-partner': 'partnerId', 'sm-orient': 'orientation', 'sm-contract': 'contract', 'sm-sup': 'supervisor', 'sm-mid': 'midDate', 'sm-end': 'endDate', 'sm-risk': 'risk', 'sm-wd': 'withdrawn', 'sm-midfb': 'midFeedback', 'sm-endfb': 'endFeedback', 'sm-notes': 'notes' };
+  Object.entries(m).forEach(([id, k]) => { $(id).value = s[k] == null ? '' : String(s[k]); });
+  if (!$('sm-year').value) $('sm-year').value = '1';
+  courseChecks($('sm-courses'), s.programmeId, s.courses);
+  $('sm-el').dataset.sid = ''; renderElectives(s, $('sm-el-wrap'), $('sm-el'), null);
+  setMsg($('sm-msg'), ''); $('sm-box').scrollIntoView({ behavior: 'smooth' });
+}
+$('sm-cancel').addEventListener('click', () => $('sm-box').classList.add('hidden'));
+$('sm-save').addEventListener('click', ev => {
+  const d = { studentNo: $('sm-no').value, first: $('sm-first').value, last: $('sm-last').value, campus: $('sm-campus').value, programmeId: $('sm-prog').value, year: Number($('sm-year').value), email: $('sm-email').value, requiredHours: $('sm-req').value === '' ? '' : Number($('sm-req').value), partnerId: $('sm-partner').value, orientation: $('sm-orient').value, contract: $('sm-contract').value, supervisor: $('sm-sup').value, midDate: $('sm-mid').value, endDate: $('sm-end').value, risk: $('sm-risk').value, withdrawn: $('sm-wd').value, midFeedback: $('sm-midfb').value, endFeedback: $('sm-endfb').value, notes: $('sm-notes').value };
+  d.courses = d.programmeId === (get('students', editStu) || {}).programmeId ? pickedCourses($('sm-courses')) : [];
+  if (!$('sm-el-wrap').classList.contains('hidden')) d.electives = pickedElectives($('sm-el'));
+  run(ev.currentTarget, $('sm-msg'), async () => apply(await API('save', A(), 'students', editStu, d)), 'Saved.');
+});
+$('sm-reset').addEventListener('click', ev => run(ev.currentTarget, $('sm-msg'), async () => apply(await API('resetStudent', A(), editStu, false)), 'A secure password-reset link was emailed to the student.'));
+$('sm-unlink').addEventListener('click', ev => run(ev.currentTarget, $('sm-msg'), async () => { apply(await API('resetStudent', A(), editStu, true)); $('sm-email').value = ''; }, 'Email unlinked: the student can link their name again.'));
+$('sm-del').addEventListener('click', ev => { const b = ev.currentTarget; const n = (LOGS_BY_STU[editStu] || []).length; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = n ? `Confirm: hide (keeps ${n} entries)` : 'Confirm remove'; return; } delete b.dataset.arm; b.textContent = 'Remove student'; run(b, $('sm-msg'), async () => { apply(n ? await API('save', A(), 'students', editStu, { archived: true }) : await API('save', A(), 'students', editStu, null)); $('sm-box').classList.add('hidden'); }); });
+// ================= PARTNERS =================
+function renderPar() {
+  fill($('p-status'), listOpts('siteStatuses', 'All'));
+  $('p-new').classList.toggle('hidden', !isCoord());
+  const stt = $('p-status').value, ty = $('p-type').value, q = $('p-search').value.trim().toLowerCase();
+  const stuCount = {}; list('students').forEach(s => { if (s.partnerId) stuCount[s.partnerId] = (stuCount[s.partnerId] || 0) + 1; }); list('logs').forEach(l => { if (l.partnerId) stuCount[l.partnerId] = stuCount[l.partnerId] || 0; });
+  const logStu = {}; list('logs').forEach(l => { if (l.partnerId) (logStu[l.partnerId] = logStu[l.partnerId] || new Set()).add(l.studentId); });
+  const ps = list('partners').filter(p => (!stt || p.siteStatus === stt) && (!ty || p.type === ty) && (!q || [p.name, p.contact, p.streams, p.town, p.campus].join(' ').toLowerCase().includes(q))).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  $('p-rows').replaceChildren(...(ps.length ? ps.map(p => h('tr', null,
+    h('td', null, h('div', { text: p.name }), p.addedBy && String(p.addedBy).startsWith('Student') ? h('div', { class: 'kind', text: 'Added by a student' }) : null, p.speakerTopic && p.speakerTopic !== 'N/A' ? h('div', { class: 'kind', text: 'Topic: ' + p.speakerTopic }) : null),
+    h('td', { text: p.type || '—' }),
+    h('td', null, h('div', { text: [p.contact, p.position].filter(Boolean).join(', ') || '—' }), h('div', { class: 'kind', text: [p.email, p.mobile].filter(Boolean).join(' · ') })),
+    h('td', { text: [p.campus, p.town].filter(Boolean).join(' · ') || '—' }), h('td', { text: p.streams || '—' }), h('td', { text: p.wilTypes || '—' }), h('td', { class: 'num', text: p.capacity === '' || p.capacity == null ? '—' : p.capacity }),
+    h('td', null, h('span', { class: 'badge ' + (p.siteStatus === 'Approved' ? 'b-approved' : p.siteStatus === 'In progress' ? 'b-pending' : 'b-none'), text: p.siteStatus || '—' })),
+    h('td', { text: (p.agreement || '—') + (p.agreementExpiry ? ' (to ' + fmtDate(p.agreementExpiry) + ')' : '') }), h('td', { text: p.priority || '—' }),
+    h('td', { class: 'num', text: Math.max(stuCount[p.id] || 0, logStu[p.id] ? logStu[p.id].size : 0) }),
+    h('td', { class: 'coordcol' + (isCoord() ? '' : ' hidden') }, h('div', { class: 'actions' }, h('button', { type: 'button', class: 'small', text: 'Edit', onclick: () => openPar(p) }), p.siteStatus !== 'Approved' ? h('button', { type: 'button', class: 'small ok', text: 'Approve site', onclick: ev => run(ev.currentTarget, null, async () => apply(await API('save', A(), 'partners', p.id, { siteStatus: 'Approved' }))) }) : null))))
+    : [h('tr', null, h('td', { colspan: 12, class: 'muted', text: 'No partners match.' }))]));
+  $('p-count').textContent = ps.length + ' shown.';
+}
+['p-status', 'p-type'].forEach(id => $(id).addEventListener('change', renderPar));
+$('p-search').addEventListener('input', renderPar);
+const PF = { 'pf-name': 'name', 'pf-type': 'type', 'pf-contact': 'contact', 'pf-email': 'email', 'pf-mobile': 'mobile', 'pf-position': 'position', 'pf-campus': 'campus', 'pf-town': 'town', 'pf-streams': 'streams', 'pf-wil': 'wilTypes', 'pf-cap': 'capacity', 'pf-status': 'siteStatus', 'pf-agree': 'agreement', 'pf-exp': 'agreementExpiry', 'pf-topic': 'speakerTopic', 'pf-mode': 'deliveryMode', 'pf-prio': 'priority', 'pf-notes': 'notes' };
+function openPar(p) {
+  editPar = p ? p.id : ''; $('pf-box').classList.remove('hidden'); $('pf-title').textContent = p ? 'Change partner' : 'New partner'; $('pf-del').classList.toggle('hidden', !p);
+  fill($('pf-campus'), campusOpts('—'), false); fill($('pf-status'), listOpts('siteStatuses', '—'), false); fill($('pf-mode'), listOpts('deliveryModes', '—'), false); fill($('pf-prio'), listOpts('priorities', '—'), false);
+  Object.entries(PF).forEach(([id, k]) => { const el = $(id), v = p && p[k] != null ? String(p[k]) : ''; if (el.tagName === 'SELECT' && v && ![...el.options].some(o => o.value === v)) el.append(h('option', { value: v, text: v })); el.value = v; });
+  if (!p) { $('pf-type').value = 'Organisation'; $('pf-campus').value = staff && staff.campus || ''; }
+  setMsg($('pf-msg'), ''); $('pf-box').scrollIntoView({ behavior: 'smooth' });
+}
+$('p-new').addEventListener('click', () => openPar(null));
+$('pf-cancel').addEventListener('click', () => $('pf-box').classList.add('hidden'));
+$('pf-save').addEventListener('click', ev => { const d = {}; Object.entries(PF).forEach(([id, k]) => d[k] = $(id).value); if (!d.name.trim()) return setMsg($('pf-msg'), 'Type the name.', 'err'); run(ev.currentTarget, $('pf-msg'), async () => { apply(await API('save', A(), 'partners', editPar, d)); $('pf-box').classList.add('hidden'); }, 'Saved.'); });
+$('pf-del').addEventListener('click', ev => { const b = ev.currentTarget; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Confirm delete'; return; } delete b.dataset.arm; b.textContent = 'Delete partner'; run(b, $('pf-msg'), async () => { apply(await API('save', A(), 'partners', editPar, null)); $('pf-box').classList.add('hidden'); }); });
+// ================= RESEARCH =================
+function renderRes() {
+  fill($('x-campus'), campusOpts('All campuses')); fill($('x-prog'), progOpts('All programmes'));
+  const cm = $('x-campus').value, pg = $('x-prog').value, by = $('x-by').value;
+  const acts = list('activities').filter(a => (!pg || a.programmeId === pg) && (!cm || !a.campus || a.campus === cm));
+  const aIds = new Set(acts.map(a => a.id));
+  const sr = list('logs').filter(l => l.studentRating && aIds.has(l.activityId)).filter(l => { const s = get('students', l.studentId) || {}; return !cm || s.campus === cm; });
+  const tr = list('arate').filter(r => aIds.has(r.activityId));
+  const keyOf = a => by === 'activity' ? a.id : by === 'wilType' ? (a.wilType || '—') : by === 'programme' ? (a.programmeId || '—') : (a.campus || 'All campuses');
+  const label = (k, a) => by === 'activity' ? (a.title + ' · ' + (a.courseCode || '') + ' ' + progCode(a.programmeId)) : by === 'programme' ? progName(k) : k;
+  const groups = {};
+  acts.forEach(a => { const k = keyOf(a); groups[k] = groups[k] || { label: label(k, a), s: [], t: [] }; });
+  sr.forEach(l => { const a = get('activities', l.activityId); if (a) groups[keyOf(a)].s.push(l.studentRating); });
+  tr.forEach(r => { const a = get('activities', r.activityId); if (a) groups[keyOf(a)].t.push(r); });
+  const rows = Object.values(groups).filter(g => g.s.length || g.t.length).sort((a, b) => (b.s.length + b.t.length) - (a.s.length + a.t.length));
+  const item = (arr, k) => mean(arr.map(r => r[k]).filter(Boolean));
+  $('x-head').textContent = { activity: 'Activity', wilType: 'WIL type', programme: 'Programme', campus: 'Campus' }[by];
+  $('x-rows').replaceChildren(...(rows.length ? rows.map(g => { const sm = mean(g.s.map(rMean).filter(x => x != null)), tm = mean(g.t.map(rMean).filter(x => x != null));
+    return h('tr', null, h('td', { text: g.label }), h('td', { class: 'num', text: g.s.length }), h('td', { class: 'num', text: f2(item(g.s, 'relevance')) }), h('td', { class: 'num', text: f2(item(g.s, 'learning')) }), h('td', { class: 'num', text: f2(item(g.s, 'organisation')) }), h('td', { class: 'num' }, h('b', { text: f2(sm) })), h('td', { class: 'num', text: g.t.length }), h('td', { class: 'num' }, h('b', { text: f2(tm) })), h('td', { class: 'num', text: sm != null && tm != null ? (sm - tm >= 0 ? '+' : '') + f2(sm - tm) : '—' })); })
+    : [h('tr', null, h('td', { colspan: 9, class: 'muted', text: 'No ratings yet. Students rate when they log an activity; staff use “Rate” on the WIL activities tab.' }))]));
+  const sAll = mean(sr.map(l => rMean(l.studentRating)).filter(x => x != null)), tAll = mean(tr.map(rMean).filter(x => x != null));
+  tiles($('x-tiles'), [['Student ratings', sr.length, 'c1'], ['Student mean (1–5)', f2(sAll), 'c4', stars(sAll)], ['Staff ratings', tr.length, 'c2'], ['Staff mean (1–5)', f2(tAll), 'c6', stars(tAll)], ['Gap (student − staff)', sAll != null && tAll != null ? (sAll - tAll >= 0 ? '+' : '') + f2(sAll - tAll) : '—', 'c3']]);
+  const cmts = sr.filter(l => l.studentRating.note).map(l => ({ who: 'Student', text: l.studentRating.note, a: get('activities', l.activityId), at: l.createdAt })).concat(tr.filter(r => r.note).map(r => ({ who: r.by + ' (' + r.role + ')', text: r.note, a: get('activities', r.activityId), at: r.at }))).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 80);
+  $('x-comments').replaceChildren(...(cmts.length ? cmts.map(c => h('div', { class: 'comment' + (c.who === 'Student' ? '' : ' lecturer') }, h('b', { text: c.who }), h('span', { class: 'kind', text: ' · ' + (c.a ? c.a.title : '') + ' · ' + fmtDate(c.at) }), h('div', { text: c.text }))) : [h('p', { class: 'muted', text: 'No comments yet.' })]));
+}
+['x-campus', 'x-prog', 'x-by'].forEach(id => $(id).addEventListener('change', renderRes));
+// ================= SET-UP =================
+let PARSED = [];
+function renderSet() {
+  fill($('u-prog'), progOpts()); fill($('u-campus'), campusOpts('— none —')); fill($('one-prog'), progOpts()); fill($('demo-prog'), progOpts()); fill($('demo-campus'), campusOpts('—')); fill($('one-campus'), campusOpts('—')); if ($('one-courses').dataset.p !== $('one-prog').value) { $('one-courses').dataset.p = $('one-prog').value; courseChecks($('one-courses'), $('one-prog').value, []); } fill($('g-prog'), progOpts()); fill($('k-campus'), campusOpts('—'));
+  document.querySelectorAll('.manager-only').forEach(el => el.classList.toggle('hidden', !isOwner()));
+  ['u-campus', 'one-campus', 'demo-campus'].forEach(id => { const el = $(id); if (staff && staff.role !== 'owner') { el.value = staff.campus || ''; el.disabled = true; } else el.disabled = false; });
+  const p = get('programmes', $('g-prog').value);
+  if (p) {
+    const yrs = p.years || Math.max(...(p.courses || [{ year: 1 }]).map(c => c.year));
+    if ($('g-req').dataset.p !== p.id || $('g-req').dataset.v !== JSON.stringify(p.requiredHours || {})) {
+      $('g-req').dataset.p = p.id; $('g-req').dataset.v = JSON.stringify(p.requiredHours || {});
+      $('g-req').replaceChildren(...Array.from({ length: yrs }, (_, i) => h('label', null, 'Required WIL hours, year ' + (i + 1), h('input', { type: 'number', min: '0', step: '1', 'data-y': String(i + 1), value: (p.requiredHours || {})[String(i + 1)] || '' }))));
+    }
+    if ($('g-pct').dataset.p !== p.id + JSON.stringify([p.electivePct, p.hoursPerCredit])) { $('g-pct').dataset.p = p.id + JSON.stringify([p.electivePct, p.hoursPerCredit]); $('g-pct').value = p.electivePct || 0; $('g-hpc').value = p.hoursPerCredit || 10; }
+    $('g-courses').replaceChildren(...(p.courses || []).map((c, i) => h('tr', null, h('td', { text: c.code }), h('td', null, h('div', { text: c.title }), c.mandatory && c.mandatory !== 'Mandatory' ? h('div', { class: 'kind', text: c.mandatory }) : null), h('td', { class: 'num', text: c.year }), h('td', { class: 'num', text: c.credits == null ? '—' : c.credits }), h('td', { class: 'num', text: electiveMin(p, c) || '—' }), h('td', null, h('button', { type: 'button', class: 'small bad', text: 'Remove', onclick: ev => { const b = ev.currentTarget; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Confirm'; return; } const courses = p.courses.filter((_, j) => j !== i); run(b, $('g-msg'), async () => apply(await API('save', A(), 'programmes', p.id, { courses })), 'Course removed.'); } })))));
+  }
+  const st = S();
+  ['campuses', 'wilTypes', 'frequencies', 'deliveryModes'].forEach(k => { const el = $('ls-' + k); if (document.activeElement !== el && el.dataset.v !== JSON.stringify(st[k] || [])) { el.value = (st[k] || []).join('\n'); el.dataset.v = JSON.stringify(st[k] || []); } });
+  $('accounts-card').classList.toggle('hidden', !isOwner());
+  if (isOwner()) {
+    const ks = list('staff').sort((a, b) => a.name.localeCompare(b.name));
+    $('k-rows').replaceChildren(...(ks.length ? ks.map(k => h('tr', null, h('td', { text: k.name }), h('td', { text: k.email || '—' }), h('td', { text: k.role === 'manager' ? 'WIL manager' : k.role }), h('td', { text: k.campus || 'All campuses' }), h('td', null, h('div', { class: 'actions' },
+      h('button', { type: 'button', class: 'small', text: 'Change', onclick: () => { $('k-name').value = k.name; $('k-role').value = k.role === 'manager' ? 'coordinator' : k.role; $('k-campus').value = k.campus || ''; $('k-email').value = k.email || ''; $('k-save').dataset.id = k.id; setMsg($('k-msg'), 'Changing ' + k.name + '. Confirm the eta College email before saving.'); } }),
+      h('button', { type: 'button', class: 'small bad', text: 'Remove', onclick: ev => { const b = ev.currentTarget; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Confirm'; return; } run(b, $('k-msg'), async () => apply(await API('removeStaff', A(), k.id)), 'Removed.'); } })))))
+      : [h('tr', null, h('td', { colspan: 5, class: 'muted', text: 'No campus coordinators have been added yet.' }))]));
+  }
+}
+$('g-prog').addEventListener('change', renderSet);
+$('g-save').addEventListener('click', ev => { const p = get('programmes', $('g-prog').value); const req = {}; $('g-req').querySelectorAll('input').forEach(i => { if (i.value !== '') req[i.dataset.y] = Number(i.value); }); run(ev.currentTarget, $('g-msg'), async () => apply(await API('save', A(), 'programmes', p.id, { requiredHours: req, electivePct: Number($('g-pct').value) || 0, hoursPerCredit: Number($('g-hpc').value) || 10 })), 'Required hours saved.'); });
+$('gc-add').addEventListener('click', ev => { const p = get('programmes', $('g-prog').value); const c = { code: $('gc-code').value.trim().toUpperCase().replace(/\s+/g, ' '), title: $('gc-title').value.trim(), year: Number($('gc-year').value), credits: $('gc-cr').value === '' ? null : Number($('gc-cr').value), mandatory: '' }; if (!c.code || !c.title) return setMsg($('g-msg'), 'Type the code and title.', 'err'); if ((p.courses || []).some(x => x.code === c.code)) return setMsg($('g-msg'), 'That code is already in the programme.', 'err'); run(ev.currentTarget, $('g-msg'), async () => { apply(await API('save', A(), 'programmes', p.id, { courses: (p.courses || []).concat([c]), years: Math.max(p.years || 1, c.year) })); $('gc-code').value = ''; $('gc-title').value = ''; }, 'Course added.'); });
+$('ls-save').addEventListener('click', ev => { const d = {}; ['campuses', 'wilTypes', 'frequencies', 'deliveryModes'].forEach(k => d[k] = $('ls-' + k).value.split('\n').map(x => x.trim()).filter(Boolean)); run(ev.currentTarget, $('ls-msg'), async () => apply(await API('save', A(), 'settings', 'main', d)), 'Lists saved.'); });
+$('k-save').addEventListener('click', ev => { const id = ev.currentTarget.dataset.id || ''; run(ev.currentTarget, $('k-msg'), async () => { const v = await API('saveStaff', A(), id, $('k-name').value, $('k-role').value, $('k-campus').value, $('k-email').value); apply(v); $('k-name').value = ''; $('k-email').value = ''; delete $('k-save').dataset.id; return v._result; }, r => r && r.emailSent ? 'Coordinator saved and the invitation email was sent.' : 'Coordinator saved. Email delivery is not configured, so ask them to open the tracker and create an account.'); });
+// bulk upload
+function parseRows(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n').filter(l => l.trim());
+  const first = lines[0] || '', delim = first.includes('\t') ? '\t' : (first.split(';').length > first.split(',').length ? ';' : ',');
+  const split = l => delim === '\t' ? l.split('\t') : (() => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === delim && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; })();
+  const rows = lines.map(l => split(l).map(x => x.trim()));
+  if (rows.length && /student|name|surname/i.test(rows[0].join(' '))) rows.shift();
+  return rows.filter(r => r.some(Boolean)).map(r => ({ studentNo: r[0] || '', first: r[1] || '', last: r[2] || '', year: r[3] || '', campus: matchCampus(r[4] || ''), email: r[5] || '', courses: matchCourses($('u-prog').value, r[6] || '') }));
+}
+function matchCourses(pid, cell) {
+  const p = get('programmes', pid); if (!p || !String(cell).trim()) return [];
+  const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+  return String(cell).split(/[\/;|,]+/).map(t => norm(t)).filter(Boolean).map(t => (p.courses || []).find(c => norm(c.code) === t)).filter(Boolean).map(c => c.code);
+}
+function matchCampus(c) { if (!c) return ''; const l = c.toLowerCase(); return (S().campuses || []).find(x => x.toLowerCase() === l || x.toLowerCase() === 'eta ' + l || x.toLowerCase().replace('eta ', '') === l) || c; }
+function preview() { PARSED = parseRows($('u-paste').value); $('u-preview').textContent = PARSED.length ? `${PARSED.length} student${PARSED.length === 1 ? '' : 's'} ready, e.g. ${PARSED.slice(0, 3).map(r => (r.first + ' ' + r.last).trim()).join(', ')}` : ''; }
+$('u-paste').addEventListener('input', preview);
+$('u-file').addEventListener('change', async () => {
+  const f = $('u-file').files[0]; if (!f) return;
+  try {
+    if (/\.xlsx$/i.test(f.name)) { const rows = await readXlsx(await f.arrayBuffer()); $('u-paste').value = rows.map(r => r.map(v => String(v == null ? '' : v).replace(/[\t\n\r]+/g, ' ')).join('\t')).join('\n'); }
+    else $('u-paste').value = await f.text();
+    preview();
+  } catch (e) { setMsg($('u-msg'), 'Could not read that file. Save it as .xlsx (Excel workbook) or CSV and try again.', 'err'); }
+});
+// Reads the first sheet of an .xlsx file in the browser (an .xlsx file is a zip of XML parts).
+async function readXlsx(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf), dec = new TextDecoder();
+  let eocd = -1; for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('not_xlsx');
+  const n = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true); const ents = {};
+  for (let k = 0; k < n; k++) { const meth = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true); ents[dec.decode(u8.subarray(p + 46, p + 46 + nl))] = { meth, csz, off }; p += 46 + nl + xl + cl; }
+  const read = async name => { const e = ents[name]; if (!e) return null; const h0 = e.off, nl = dv.getUint16(h0 + 26, true), xl = dv.getUint16(h0 + 28, true), data = u8.subarray(h0 + 30 + nl + xl, h0 + 30 + nl + xl + e.csz);
+    if (e.meth === 0) return dec.decode(data);
+    const ds = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')); return await new Response(ds).text(); };
+  const xml = t => new DOMParser().parseFromString(t, 'application/xml');
+  const sst = []; const ss = await read('xl/sharedStrings.xml');
+  if (ss) [...xml(ss).getElementsByTagName('si')].forEach(si => sst.push([...si.getElementsByTagName('t')].map(t => t.textContent).join('')));
+  let sheet = 'xl/worksheets/sheet1.xml';
+  const wb = await read('xl/workbook.xml'), rels = await read('xl/_rels/workbook.xml.rels');
+  if (wb && rels) { const first = xml(wb).getElementsByTagName('sheet')[0]; const rid = first && (first.getAttribute('r:id') || first.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
+    const rel = [...xml(rels).getElementsByTagName('Relationship')].find(r => r.getAttribute('Id') === rid); if (rel) { const tg = rel.getAttribute('Target').replace(/^\//, ''); sheet = tg.startsWith('xl/') ? tg : 'xl/' + tg; } }
+  const sx = await read(sheet); if (!sx) throw new Error('no_sheet');
+  const colIx = ref => { const m = /^([A-Z]+)/.exec(ref || ''); let c = 0; if (m) for (const ch of m[1]) c = c * 26 + ch.charCodeAt(0) - 64; return c - 1; };
+  return [...xml(sx).getElementsByTagName('row')].map(row => { const out = []; [...row.getElementsByTagName('c')].forEach((c, k) => { const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0], ix = c.getAttribute('r') ? colIx(c.getAttribute('r')) : k;
+    out[ix] = t === 's' ? (sst[Number(v && v.textContent)] || '') : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map(x => x.textContent).join('') : (v ? v.textContent : ''); }); for (let k = 0; k < out.length; k++) if (out[k] == null) out[k] = ''; return out; }).filter(r => r.some(x => String(x).trim()));
+}
+$('u-tpl').addEventListener('click', () => {
+  const head = ['Student no.', 'First name', 'Surname', 'Year', 'Campus', 'Email', 'Courses (optional)'];
+  const how = [['How to fill in the Students sheet'], ['One file per programme: choose the programme on the upload screen.'], ['Student no., First name and Surname are required. Uploading the same student no. again updates that student.'], ['Year: 1, 2 or 3. Campus: one of the campuses below. Empty Year or Campus = the default chosen on the upload screen.'], ['Email: optional (students add it when they first log in).'], ['Courses: leave empty = all courses of the programme; or list course codes separated by / (e.g. SESC 1 30 / SESC 1 51).'], ['Then choose this file on the upload screen (Excel or CSV file) and click Upload students.'], [''], ['Campuses']].concat((S().campuses || []).map(c => [c])).concat([[''], ['Programmes']], list('programmes').sort((a, b) => (a.order || 0) - (b.order || 0)).map(p => [p.id + ': ' + p.name]));
+  const blob = XL.workbook([{ name: 'Students', rows: [head], widths: [14, 18, 20, 7, 14, 32, 34] }, { name: 'How to', rows: how, widths: [110] }]);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'eta WIL students upload template.xlsx'; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+});
+$('u-go').addEventListener('click', ev => { preview(); if (!PARSED.length) return setMsg($('u-msg'), 'Paste rows or choose a CSV file first.', 'err'); run(ev.currentTarget, $('u-msg'), async () => { const v = await API('bulkStudents', A(), $('u-prog').value, PARSED, { year: $('u-year').value, campus: $('u-campus').value }); apply(v); $('u-paste').value = ''; $('u-file').value = ''; preview(); return v._result; }, r => `Done: ${r.added} added, ${r.updated} updated${r.skipped ? ', ' + r.skipped + ' empty rows skipped' : ''}. They are linked to ${progName($('u-prog').value)} and its courses.`); });
+$('one-prog').addEventListener('change', () => courseChecks($('one-courses'), $('one-prog').value, []));
+$('one-go').addEventListener('click', ev => {
+  const r = { studentNo: $('one-no').value, first: $('one-first').value.trim(), last: $('one-last').value.trim(), year: $('one-year').value, campus: $('one-campus').value, email: $('one-email').value.trim(), courses: pickedCourses($('one-courses')) };
+  if (!$('one-prog').value) return setMsg($('u-msg'), 'Choose the programme.', 'err');
+  if (!r.first || !r.last) return setMsg($('u-msg'), 'Type the first name and surname.', 'err');
+  run(ev.currentTarget, $('u-msg'), async () => { const v = await API('bulkStudents', A(), $('one-prog').value, [r], {}); apply(v); ['one-no', 'one-first', 'one-last', 'one-email'].forEach(i => $(i).value = ''); courseChecks($('one-courses'), $('one-prog').value, []); return v._result; }, x => (x && x.updated ? 'Student updated (same student no. already on the list).' : 'Student added') + (r.courses.length ? ` to ${r.courses.length} course${r.courses.length === 1 ? '' : 's'} of ${progName($('one-prog').value)}.` : ` to ${progName($('one-prog').value)} and all its courses.`));
+});
+// ================= EXPORT =================
+const XL = (() => {
+const enc = new TextEncoder();
+const XD = '<' + '?xml version="1.0" encoding="UTF-8" standalone="yes"?' + '>'; // built from parts: Google's page loader breaks on the literal text
+
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zip(files) {
+const parts = [], central = []; let off = 0;
+for (const [name, text] of files) {
+const nb = enc.encode(name), data = text instanceof Uint8Array ? text : enc.encode(text), crc = crc32(data);
+const h = new DataView(new ArrayBuffer(30));
+h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nb.length, true);
+parts.push(new Uint8Array(h.buffer), nb, data);
+const c = new DataView(new ArrayBuffer(46));
+c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+central.push(new Uint8Array(c.buffer), nb);
+off += 30 + nb.length + data.length;
+}
+const csize = central.reduce((s, p) => s + p.length, 0);
+const e = new DataView(new ArrayBuffer(22));
+e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
+}
+const esc = v => String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const col = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+function sheet(rows, widths) {
+const cols = rows[0].length, last = col(cols - 1) + rows.length;
+const body = rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => {
+const ref = col(ci) + (ri + 1), st = ri === 0 ? ' s="1"' : '';
+if (typeof v === 'number') return `<c r="${ref}"${st}><v>${v}</v></c>`;
+return `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${esc(v == null ? '' : v)}</t></is></c>`;
+}).join('') + '</row>').join('');
+return XD + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
++ '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
++ '<cols>' + widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>'
++ `<sheetData>${body}</sheetData>` + (rows.length > 1 ? `<autoFilter ref="A1:${last}"/>` : '') + '</worksheet>';
+}
+function workbook(sheets) {
+const files = [];
+files.push(['[Content_Types].xml', XD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + '</Types>']);
+files.push(['_rels/.rels', XD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>']);
+files.push(['xl/workbook.xml', XD + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets.map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets>' + sheets.map((s, i) => s.rows.length > 1 ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${esc(s.name)}'!$A$1:$${col(s.rows[0].length - 1)}$${s.rows.length}</definedName></definedNames>` : '').join('').replace(/<\/definedNames><definedNames>/g, '') + '</workbook>']);
+files.push(['xl/_rels/workbook.xml.rels', XD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') + `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`]);
+files.push(['xl/styles.xml', XD + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF5A55AE"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']);
+sheets.forEach((s, i) => files.push([`xl/worksheets/sheet${i + 1}.xml`, sheet(s.rows, s.widths)]));
+return zip(files);
+}
+return { workbook, zip };
+})();
+
+$('x-xlsx').addEventListener('click', ev => run(ev.currentTarget, $('x-msg'), async () => {
+  const d10 = x => x ? String(x).slice(0, 10) : '';
+  const s1 = [['Student no.', 'First name', 'Surname', 'Campus', 'Programme', 'Year', 'Email (log-in)', 'Host site', 'Orientation', 'Contract', 'Supervisor', 'Required hrs', 'Approved hrs', 'Pending hrs', '% complete', 'WIL status', 'Risk', 'Mid-point review', 'Mid feedback', 'End-point review', 'End feedback', 'Notes']];
+  list('students').filter(s => !s.archived).sort((a, b) => stuName(a).localeCompare(stuName(b))).forEach(s => { const x = stuStats(s), p = s.partnerId && get('partners', s.partnerId); s1.push([s.studentNo || '', s.first || '', s.last || '', s.campus || '', progName(s.programmeId), s.year || 1, s.email || '', p ? p.name : '', s.orientation || '', s.contract || '', s.supervisor || '', x.req || '', r1(x.appr), r1(x.pend), x.pct == null ? '' : Math.round(x.pct * 100) / 100, x.status, s.risk || '', d10(s.midDate), s.midFeedback || '', d10(s.endDate), s.endFeedback || '', s.notes || '']); });
+  const s2 = [['Student', 'Student no.', 'Campus', 'Programme', 'Year', 'Course', 'WIL activity', 'WIL type', 'Date', 'Sessions', 'Hours each', 'Hours', 'Where', 'Workplace', 'Mentor / supervisor', 'Mentor phone', 'Mentor email', 'Status', 'Reviewed by', 'Reviewed on', 'Reflection', 'Relevance (1-5)', 'Learning (1-5)', 'Organisation (1-5)', 'Student rating comment', 'Staff comments', 'Logged on']];
+  list('logs').sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).forEach(l => { const s = get('students', l.studentId) || {}, a = logAct(l), p = l.partnerId && get('partners', l.partnerId), r = l.studentRating || {}; s2.push([stuName(s), s.studentNo || '', s.campus || '', progName(s.programmeId), s.year || 1, courseLabel(s.programmeId, l.courseCode || a.courseCode), (a.title || '') + (a.own ? ' (own)' : ''), a.wilType || '', d10(l.date), l.sessions || 1, l.hoursEach || '', l.hours || 0, locText(l), p ? p.name : (l.workplace || ''), l.mentorName || '', l.mentorPhone || '', l.mentorEmail || '', l.status, l.reviewedBy || '', d10(l.reviewedAt), l.reflection || '', r.relevance || '', r.learning || '', r.organisation || '', r.note || '', (l.comments || []).map(c => c.by + ' (' + c.role + ', ' + d10(c.at) + '): ' + c.text).join(' | '), d10(l.createdAt)]); });
+  const logs = list('logs'), rates = list('arate');
+  const s3 = [['Programme', 'Course', 'WIL activity', 'WIL type', 'Campus', 'Period', 'Frequency', 'Delivery mode', 'Staff lead', 'Where', 'Partner / venue', 'Mentor / supervisor', 'Mentor phone', 'Mentor email', 'Planned students', 'Expected hrs', 'Status', 'Risk', 'Learning outcome', 'Instructions', 'Notes', 'Entries', 'Approved hrs', 'Old dashboard hrs', 'Student mean rating', 'Staff mean rating', 'Created by']];
+  list('activities').forEach(a => { const ls = logs.filter(l => l.activityId === a.id), p = a.partnerId && get('partners', a.partnerId); const sm = mean(ls.map(l => rMean(l.studentRating)).filter(x => x != null)), tm = mean(rates.filter(r => r.activityId === a.id).map(rMean).filter(x => x != null)); s3.push([progName(a.programmeId), courseLabel(a.programmeId, a.courseCode), a.title, a.wilType || '', a.campus || 'All campuses', a.period || '', a.frequency || '', a.deliveryMode || '', a.staffLead || '', locText(a), p ? p.name : (a.venue || ''), a.mentorName || '', a.mentorPhone || '', a.mentorEmail || '', a.plannedStudents == null ? '' : a.plannedStudents, a.plannedHours == null ? '' : a.plannedHours, (a.archived ? 'Removed; ' : '') + (a.status || ''), a.risk || '', a.learningOutcome || '', a.description || '', a.notes || '', ls.length, r1(ls.filter(l => l.status === 'approved').reduce((t, l) => t + (Number(l.hours) || 0), 0)), a.legacyHours || '', sm == null ? '' : Math.round(sm * 100) / 100, tm == null ? '' : Math.round(tm * 100) / 100, a.createdBy || '']); });
+  const s4 = [['Organisation / individual', 'Type', 'Contact person', 'Email', 'Mobile', 'Position', 'Campus', 'Town', 'Streams', 'WIL types offered', 'Max capacity', 'Site approval status', 'Signed agreement', 'Agreement expiry', 'Guest speaker topic', 'Delivery mode', 'Priority', 'Notes', 'Added by']];
+  list('partners').forEach(p => s4.push([p.name, p.type || '', p.contact || '', p.email || '', p.mobile || '', p.position || '', p.campus || '', p.town || '', p.streams || '', p.wilTypes || '', p.capacity == null ? '' : p.capacity, p.siteStatus || '', p.agreement || '', p.agreementExpiry || '', p.speakerTopic || '', p.deliveryMode || '', p.priority || '', p.notes || '', p.addedBy || '']));
+  const s5 = [['Rater group', 'Rater', 'Campus', 'Programme', 'Course', 'WIL activity', 'WIL type', 'Relevance (1-5)', 'Learning (1-5)', 'Organisation (1-5)', 'Mean', 'Comment', 'Date']];
+  logs.filter(l => l.studentRating).forEach(l => { const s = get('students', l.studentId) || {}, a = get('activities', l.activityId) || {}, r = l.studentRating; s5.push(['Student', s.studentNo || 'student', s.campus || '', progName(a.programmeId), a.courseCode || '', a.title || '', a.wilType || '', r.relevance || '', r.learning || '', r.organisation || '', Math.round((rMean(r) || 0) * 100) / 100, r.note || '', d10(l.createdAt)]); });
+  rates.forEach(r => { const a = get('activities', r.activityId) || {}; s5.push([r.role === 'lecturer' ? 'Lecturer' : 'Coordinator', r.by, a.campus || 'All campuses', progName(a.programmeId), a.courseCode || '', a.title || '', a.wilType || '', r.relevance || '', r.learning || '', r.organisation || '', Math.round((rMean(r) || 0) * 100) / 100, r.note || '', d10(r.at)]); });
+  const evRows = k => { const its = evItems(k), ops = evOpens(k); const rows = [['Campus', 'Programme', 'Year', 'Course'].concat(k === 'lecturer' ? ['Lecturer'] : [], ['Submitted'], its.map((it, i) => (i + 1) + '. ' + it.t), ops)];
+    list('evals').filter(e => e.kind === k).sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(e => rows.push([e.campus || '', progName(e.programmeId), e.year || 1, courseLabel(e.programmeId, e.courseCode)].concat(k === 'lecturer' ? [e.lecturer || ''] : [], [d10(e.at)], its.map((it, i) => it.s[(e.r || [])[i] - 1] || ''), ops.map((q, j) => (e.o || [])[j] || '')))); return rows; };
+  const blob = XL.workbook([{ name: 'Students', rows: s1, widths: [12, 14, 16, 16, 34, 6, 26, 24, 10, 10, 18, 10, 10, 10, 10, 12, 8, 12, 30, 12, 30, 24] }, { name: 'WIL entries', rows: s2, widths: [22, 12, 14, 30, 6, 34, 34, 18, 11, 8, 9, 8, 24, 10, 18, 11, 60, 9, 9, 9, 30, 50, 11] }, { name: 'WIL activities', rows: s3, widths: [30, 34, 36, 18, 16, 16, 12, 12, 16, 24, 9, 9, 12, 8, 30, 40, 24, 8, 10, 10, 10, 10, 18] }, { name: 'Partners', rows: s4, widths: [28, 12, 22, 28, 16, 18, 14, 14, 16, 18, 9, 14, 10, 12, 20, 12, 9, 24, 20] }, { name: 'Ratings', rows: s5, widths: [12, 18, 14, 30, 12, 34, 18, 9, 9, 9, 7, 40, 11] }, { name: 'Course evaluations', rows: evRows('course'), widths: [14, 30, 6, 34, 11].concat(evItems('course').map(() => 18), evOpens('course').map(() => 40)) }, { name: 'Lecturer evaluations', rows: evRows('lecturer'), widths: [14, 30, 6, 34, 22, 11].concat(evItems('lecturer').map(() => 16), evOpens('lecturer').map(() => 50)) }]);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `eta WIL tracker ${new Date().toISOString().slice(0, 10)}.xlsx`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}, 'Excel file downloaded.'));
+// ================= COURSE AND LECTURER EVALUATIONS =================
+// Questions as on the eta "Student course evaluation" and "Evaluate your academic lecturer" forms.
+const SC_SAT = ['Not satisfied', 'Somewhat satisfied', 'Satisfied', 'Very satisfied'];
+const SC_EASE = ['Very difficult', 'Difficult', 'Easy', 'Very easy'];
+const SC_AGREE = ['Strongly disagree', 'Disagree', 'Agree', 'Strongly agree'];
+const EVQ = {
+  course: [
+    { t: 'Content, resources, topics and learning activities', p: 'Please rate your satisfaction regarding the content, resources, topics, and the learning activities.', s: SC_SAT, items: [
+      'The expected course content and resources were included.', 'The content was arranged in a clear and logical way.', 'The expected topics were included.', 'A variety of learning activities were included.',
+      'The content, resources and learning activities guided me to achieve the learning outcomes.', 'The learning activities were relevant to the assessment tasks.', 'The workload of the learning activities manageable.'],
+      open: ['What part of the course did you find useful and interesting? Briefly state why.', 'What part of the course did you NOT find useful and interesting? Briefly state why.'] },
+    { t: 'Assessments', p: 'Please rate your satisfaction regarding the assessments.', s: SC_SAT, items: [
+      'The assessments were about real-world scenarios.', 'The assessments helped to apply your knowledge and skills learned in this course.', 'The workload of the assessments were manageable.'],
+      open: ['Which assessments did you find useful and interesting? Briefly state why.', 'Which assessments did you NOT find useful and interesting? Briefly state why.'] },
+    { t: 'Navigation', p: 'Please rate the following regarding the navigation.', s: SC_EASE, items: [
+      'The ease of navigation of etaConnect.', 'The ease of navigation to submit learning activities and tasks.'],
+      open: ['What aspects of the navigation and technical support was challenging?'] }],
+  lecturer: [
+    { t: 'Preparation', p: "The following statements relate your academic lecturer's preparation to implement the course.", s: SC_AGREE, items: [
+      'Your lecturer explained how the program would be rolled out and also went through the online etaConnect course site with you.', 'Your lecturer provided a timetable for you to follow.'] },
+    { t: 'Teaching methods', p: 'The following statements relate to the teaching methods of your academic lecturer.', s: SC_AGREE, items: [
+      'Your lecturer is committed to teaching times, and keeps to the timetable.', 'Your lecturer uses the teaching times well, and you are engaged.', 'Your lecturer creates interest and adds value to the subject.',
+      'Your lecturer explains the relevance of what you are learning.', 'Your lecturer is creative and organised in providing material and content.', 'Your lecturer demonstrates acceptance of student ideas and comments.',
+      'Your lecturer takes into account the individual differences of students.', 'Your lecturer uses various teaching aids and methods of teaching.', 'Your lecturer is comfortable using technology in teaching.',
+      'Your lecturer uses different digital technologies to present the content (slide show, webinars, videos etc.)'] },
+    { t: 'Practical learning and WIL', p: 'The following statements relate to the practical learning and your work-integrated learning experience provided by your academic lecturer.', s: SC_AGREE, items: [
+      'Your lecturer uses real-world examples for practical application activities (examples role plays, simulations etc).', 'Your lecturer regularly implements practical learning activities where you need to apply your knowledge.',
+      'Your lecturer organises practical learning opportunities (such as field trips)', 'Your lecturer assists in the management and organisation of your work placement.',
+      'Your lecturer includes practical activities (such as presentations) as learning activities to develop your professional skills to enter the job market.', 'Your lecturer uses cases and problem-based activities in the class.',
+      'Your lecturer guides you how to implement your WIL hours'] },
+    { t: 'Assessments', p: 'The following questions relate to the management and marking of assessments.', s: SC_AGREE, items: [
+      'Your lecturer is professional in their approach to assessment and assignment hand-in.', 'Your lecturer marks assessments and gives them back to students within the appropriate time.',
+      'Your lecturer keeps to the assessment dates.', 'Your lecturer assesses student performance fairly and subjectively.', 'Your lecturer provides opportunities for feedback about assessments.',
+      'Your lecturer prepares you well for upcoming assessments.'] },
+    { t: 'Social skills', p: 'The following statements relate to the social skills of your lecturer.', s: SC_AGREE, items: [
+      "Your lecturer follows up on students' attendance and absenteeism.", 'Your lecturer deals with students in a respectful manner.', "Your lecturer's behaviour is appropriate for their position.",
+      'Your lecturer is committed to class hours.', 'Your lecturer is available for student consultation.', 'Your provides a learning environment that is interesting and motivating.'],
+      open: ['What did you like BEST about your Academic Lecturer - provide two examples.', 'What did you like LEAST about your Academic Lecturer - provide two examples.'] }]
+};
+const evItems = kind => EVQ[kind].flatMap(sec => sec.items.map(t => ({ t, s: sec.s, sec: sec.t })));
+const evOpens = kind => EVQ[kind].flatMap(sec => sec.open || []);
+const EVNAME = { course: 'Course evaluation', lecturer: 'Lecturer evaluation' };
+let evKind = '', evEditing = null;
+let EV_TODO = 0;
+function evTodo(s) { const p = get('programmes', s.programmeId), only = stuCourses(s), yr = Number(s.year || 1); const cs = p ? (p.courses || []).filter(c => only ? only.includes(c.code) : Number(c.year) === yr) : []; const done = new Set(myEvals(s).filter(e => e.kind === 'course').map(e => e.courseCode)); return cs.filter(c => !done.has(c.code)).length; }
+$('ev-remind-go').addEventListener('click', () => { tab = 'myeval'; renderAll(); window.scrollTo(0, 0); });
+function myEvals(s) { return list('evals').filter(e => e.studentId === s.id); }
+function renderEvals(s) {
+  $('ev-lects').replaceChildren(...(D._lecturers || []).map(n => h('option', { value: n })));
+  const mine = myEvals(s).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const p = get('programmes', s.programmeId), yr = Number(s.year || 1);
+  const only = stuCourses(s);
+  const yearCourses = p ? (p.courses || []).filter(c => only ? only.includes(c.code) : Number(c.year) === yr) : [];
+  const done = new Set(mine.filter(e => e.kind === 'course').map(e => e.courseCode));
+  const todo = yearCourses.filter(c => !done.has(c.code));
+  $('ev-todo').textContent = yearCourses.length ? (todo.length ? `Courses this year still to evaluate (${todo.length} of ${yearCourses.length}): ` + todo.map(c => c.code).join(', ') : `You have evaluated all ${yearCourses.length} courses for this year. Thank you!`) : '';
+  $('ev-list').replaceChildren(...mine.map(e => h('div', { class: 'entry' }, h('div', { class: 'top' },
+    h('div', null, h('b', { text: EVNAME[e.kind] }), h('span', { class: 'kind', text: ' · ' + courseLabel(s.programmeId, e.courseCode) + (e.lecturer ? ' · ' + e.lecturer : '') + ' · ' + fmtDate(e.at) })),
+    h('div', { class: 'actions' }, h('span', { class: 'badge b-approved', text: 'Submitted' }), h('button', { type: 'button', class: 'small', text: 'Change', onclick: () => openEval(e.kind, e) }))))));
+}
+function openEval(kind, e) {
+  const s = get('students', curStudent); if (!s) return;
+  evKind = kind; evEditing = e || null;
+  $('ev-form').classList.remove('hidden');
+  $('ev-title').textContent = (e ? 'Change your ' : '') + EVNAME[kind].toLowerCase().replace(/^./, c => e ? c : c.toUpperCase());
+  fill($('ev-course'), courseOpts(s.programmeId, 'Choose the course', Number(s.year || 1), stuCourses(s)), false);
+  $('ev-course').value = e ? e.courseCode : '';
+  fill($('ev-campus'), campusOpts('Choose your campus'), false); $('ev-campus').value = (e && e.campus) || s.campus || '';
+  $('ev-lect-wrap').classList.toggle('hidden', kind !== 'lecturer'); $('ev-lect').value = e ? e.lecturer || '' : '';
+  let qi = 0, oi = 0;
+  $('ev-qs').replaceChildren(...EVQ[kind].map(sec => h('div', { class: 'evsec' }, h('h3', { text: sec.t }), h('p', { class: 'muted', text: sec.p + ' Choose one answer for each statement.' }),
+    ...sec.items.map(t => { const i = qi++; return h('div', { class: 'likert' }, h('div', { class: 'q', text: (i + 1) + '. ' + t }), h('div', { class: 'opts' }, ...sec.s.map((lab, k) => h('label', null, h('input', { type: 'radio', name: 'evq' + i, value: String(k + 1), checked: e && e.r && e.r[i] === k + 1 ? true : null }), document.createTextNode(lab))))); }),
+    ...(sec.open || []).map(t => { const j = oi++; const ta = h('textarea', { 'data-o': String(j), maxlength: '3000', placeholder: 'Type your answer here' }); ta.value = e && e.o ? e.o[j] || '' : ''; return h('label', null, t, ta); }))));
+  setMsg($('ev-msg'), '');
+  $('ev-form').scrollIntoView({ behavior: 'smooth' });
+}
+$('ev-new-c').addEventListener('click', () => openEval('course'));
+$('ev-new-l').addEventListener('click', () => openEval('lecturer'));
+$('ev-cancel').addEventListener('click', () => { $('ev-form').classList.add('hidden'); evKind = ''; evEditing = null; });
+$('ev-save').addEventListener('click', ev => {
+  const n = evItems(evKind).length, r = [];
+  for (let i = 0; i < n; i++) { const c = document.querySelector(`#ev-qs input[name="evq${i}"]:checked`); r.push(c ? Number(c.value) : 0); }
+  if (!$('ev-course').value) return setMsg($('ev-msg'), 'Choose the course.', 'err');
+  if (evKind === 'lecturer' && !$('ev-lect').value.trim()) return setMsg($('ev-msg'), "Type your lecturer's name.", 'err');
+  const missing = r.map((x, i) => x ? 0 : i + 1).filter(Boolean);
+  if (missing.length) return setMsg($('ev-msg'), 'Please answer every statement. Still open: ' + missing.slice(0, 12).join(', ') + (missing.length > 12 ? '…' : '') + '.', 'err');
+  const o = [...document.querySelectorAll('#ev-qs textarea')].map(t => t.value);
+  if (!$('ev-campus').value) return setMsg($('ev-msg'), 'Choose your campus.', 'err');
+  const d = { studentId: curStudent, campus: $('ev-campus').value, courseCode: $('ev-course').value, lecturer: $('ev-lect').value, r, o };
+  run(ev.currentTarget, $('ev-msg'), async () => { apply(await API('saveEval', A(), evKind, d)); $('ev-form').classList.add('hidden'); evKind = ''; evEditing = null; }, 'Thank you! Your evaluation is saved.');
+});
+// ---------- staff: evaluation results ----------
+const lectKey = n => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
+function evFiltered() {
+  const k = $('e-kind').value, cm = $('e-campus').value, pg = $('e-prog').value, co = $('e-course').value, le = $('e-lect').value;
+  return list('evals').filter(e => e.kind === k && (!cm || e.campus === cm) && (!pg || e.programmeId === pg) && (!co || e.courseCode === co) && (k !== 'lecturer' || !le || lectKey(e.lecturer) === le));
+}
+function renderEvPreview(k) {
+  let qi = 0;
+  $('e-prev').replaceChildren(h('h3', { text: EVNAME[k] + ' (preview: nothing is saved)' }), h('div', { class: 'form' }, h('label', null, 'Campus', h('select', { disabled: true }, h('option', { text: 'Student chooses their campus' }))), h('label', null, 'Course', h('select', { disabled: true }, h('option', { text: 'Student chooses the course' }))), k === 'lecturer' ? h('label', null, "Lecturer's name", h('input', { disabled: true, placeholder: 'Student types the name' })) : null),
+    ...EVQ[k].map(sec => h('div', { class: 'evsec' }, h('h3', { text: sec.t }), h('p', { class: 'muted', text: sec.p + ' Choose one answer for each statement.' }),
+      ...sec.items.map(t => { const i = qi++; return h('div', { class: 'likert' }, h('div', { class: 'q', text: (i + 1) + '. ' + t }), h('div', { class: 'opts' }, ...sec.s.map(lab => h('label', null, h('input', { type: 'radio', name: 'prev-' + k + i }), document.createTextNode(lab))))); }),
+      ...(sec.open || []).map(t => h('label', null, t, h('textarea', { placeholder: 'Type your answer here', style: 'min-height:130px' })))))
+  );
+}
+function renderEvalRes() {
+  fill($('e-campus'), campusOpts('All campuses')); fill($('e-prog'), progOpts('All programmes')); fill($('e-course'), courseOpts($('e-prog').value, 'All courses'));
+  const k = $('e-kind').value;
+  const names = {}; list('evals').filter(e => e.kind === 'lecturer').forEach(e => { const key = lectKey(e.lecturer); if (key && !names[key]) names[key] = e.lecturer.trim(); });
+  fill($('e-lect'), [{ value: '', text: 'All lecturers' }].concat(Object.keys(names).sort().map(key => ({ value: key, text: names[key] }))));
+  $('e-lect-wrap').classList.toggle('hidden', k !== 'lecturer');
+  if ($('e-prev').dataset.k !== k) { $('e-prev').dataset.k = k; renderEvPreview(k); }
+  const ev = evFiltered(), items = evItems(k), opens = evOpens(k);
+  const all = ev.flatMap(e => e.r || []);
+  const pos = arr => arr.length ? arr.filter(x => x >= 3).length / arr.length : null;
+  const pct = x => x == null ? '—' : Math.round(x * 100) + '%';
+  $('e-tiles').replaceChildren(...[['Evaluations', ev.length, 'c1'], ['Overall positive (top two answers)', pct(pos(all)), 'c4'], ['Overall mean (1 to 4)', all.length ? mean(all).toFixed(2) : '—', 'c2'], [k === 'course' ? 'Courses evaluated' : 'Lecturers evaluated', k === 'course' ? new Set(ev.map(e => e.programmeId + e.courseCode)).size : new Set(ev.map(e => lectKey(e.lecturer))).size, 'c6']]
+    .map(([l, v, c]) => h('div', { class: 'tile' }, h('div', { class: 'lbl', text: l }), h('div', { class: 'big ' + c, text: v }))));
+  let sec = '';
+  $('e-rows').replaceChildren(...items.flatMap((it, i) => {
+    const v = ev.map(e => (e.r || [])[i]).filter(x => x >= 1), rows = [];
+    if (it.sec !== sec) { sec = it.sec; rows.push(h('tr', null, h('td', { colspan: '8', style: 'color:var(--yellow);font-weight:700' , text: it.sec }))); }
+    const cnt = [1, 2, 3, 4].map(n => v.filter(x => x === n).length);
+    rows.push(h('tr', null, h('td', { text: (i + 1) + '. ' + it.t }), ...cnt.map(n => h('td', { class: 'num', text: v.length ? n + ' (' + Math.round(n * 100 / v.length) + '%)' : '—' })), h('td', { class: 'num', text: v.length ? mean(v).toFixed(2) : '—' }), h('td', { class: 'num', text: pct(pos(v)) }), h('td', { class: 'num', text: v.length })));
+    return rows;
+  }));
+  $('e-scale').textContent = 'Answer columns, low to high: ' + [...new Set(EVQ[k].map(s => s.s.join(' / ')))].join('; and for navigation: ');
+  $('e-comments').replaceChildren(...opens.map((q, j) => {
+    const ans = ev.filter(e => (e.o || [])[j] && e.o[j].trim().length > 1);
+    return h('details', null, h('summary', { text: q + ' (' + ans.length + ')' }), h('div', { class: 'sec', style: 'margin-top:8px' }, ...ans.map(e => h('div', { class: 'comment' }, h('div', { text: e.o[j] }), h('span', { class: 'kind', text: [e.campus, progCode(e.programmeId) + ' Yr ' + (e.year || 1), e.courseCode, e.lecturer, fmtDate(e.at)].filter(Boolean).join(' · ') })))));
+  }));
+}
+const setEK = k => { $('e-kind').value = k; $('e-k-course').classList.toggle('primary', k === 'course'); $('e-k-lect').classList.toggle('primary', k === 'lecturer'); renderEvalRes(); };
+$('e-k-course').addEventListener('click', () => setEK('course')); $('e-k-lect').addEventListener('click', () => setEK('lecturer'));
+function evSheet(k) { const d10 = x => x ? String(x).slice(0, 10) : ''; const its = evItems(k), ops = evOpens(k); const rows = [['Campus', 'Programme', 'Year', 'Course'].concat(k === 'lecturer' ? ['Lecturer'] : [], ['Submitted'], its.map((it, i) => (i + 1) + '. ' + it.t), its.map((it, i) => 'Q' + (i + 1) + ' score (1-4)'), ops)];
+  list('evals').filter(e => e.kind === k).sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(e => rows.push([e.campus || '', progName(e.programmeId), e.year || 1, courseLabel(e.programmeId, e.courseCode)].concat(k === 'lecturer' ? [e.lecturer || ''] : [], [d10(e.at)], its.map((it, i) => it.s[(e.r || [])[i] - 1] || ''), its.map((it, i) => (e.r || [])[i] || ''), ops.map((q, j) => (e.o || [])[j] || ''))));
+  return rows; }
+$('e-xlsx').addEventListener('click', () => {
+  const w = k => [14, 30, 6, 34].concat(k === 'lecturer' ? [22] : [], [11], evItems(k).map(() => 16), evItems(k).map(() => 8), evOpens(k).map(() => 50));
+  const blob = XL.workbook([{ name: 'Course evaluations', rows: evSheet('course'), widths: w('course') }, { name: 'Lecturer evaluations', rows: evSheet('lecturer'), widths: w('lecturer') }]);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'eta evaluations ' + new Date().toISOString().slice(0, 10) + '.xlsx'; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+});
+['e-kind', 'e-campus', 'e-prog', 'e-course', 'e-lect'].forEach(id => $(id).addEventListener('change', () => { if (id === 'e-prog') $('e-course').value = ''; renderEvalRes(); }));
+// ================= STAFF ACCOUNT =================
+$('demo-go').addEventListener('click', ev => run(ev.currentTarget, $('demo-msg'), async () => {
+  const r = await API('startDemo', A(), $('demo-prog').value, $('demo-year').value, $('demo-campus').value);
+  try { sessionStorage.setItem('wilDemoStaffToken', staffToken); sessionStorage.removeItem('wilStaffToken'); } catch (e) {}
+  staffToken = ''; staff = null; setToken(r.token, r.email); curStudent = r.studentId; tab = 'me'; await refresh(); window.scrollTo(0, 0);
+}, ''));
+$('demo-exit').addEventListener('click', async () => {
+  try { await API('signOut', token); } catch (e) {}
+  setToken('', ''); curStudent = ''; staffToken = demoStaffToken(); try { sessionStorage.setItem('wilStaffToken', staffToken); sessionStorage.removeItem('wilDemoStaffToken'); } catch (e) {}
+  tab = 'set'; await refresh(); window.scrollTo(0, 0);
+});
+$('demo-clear').addEventListener('click', ev => run(ev.currentTarget, $('demo-msg'), async () => { const v = await API('resetDemo', A()); apply(v); return v._result; }, x => 'Demo data removed (' + (x ? x.removed : 0) + ' records).'));
+$('staff-go').addEventListener('click', ev => { const email = $('staff-email').value.trim(), password = $('staff-password').value; if (!email || !password) return setMsg($('staff-msg'), 'Type your staff email and password.', 'err'); run(ev.currentTarget, $('staff-msg'), async () => { const s = await API('staffLogin', email, password); staffToken = s.token; try { sessionStorage.setItem('wilStaffToken', staffToken); } catch (e) {} $('staff-password').value = ''; tab = 'dash'; await refresh(); return s; }, s => 'Signed in as ' + s.name + '.'); });
+$('staff-password').addEventListener('keydown', e => { if (e.key === 'Enter') $('staff-go').click(); });
+$('staff-out').addEventListener('click', async () => { const old = staffToken; staffToken = ''; try { sessionStorage.removeItem('wilStaffToken'); await API('signOut', old); } catch (e) {} tab = 'me'; await refresh(); });
+// ================= start =================
+rateInputs($('w-rate')); rateInputs($('ar-rate'));
+(async () => {
+  try {
+    const loc = await new Promise(resolve => google.script.url.getLocation(resolve));
+    const verifyToken = loc && loc.parameter && loc.parameter.verify;
+    const resetToken = loc && loc.parameter && loc.parameter.reset;
+    if (verifyToken) {
+      const verified = await API('verifyEmail', verifyToken);
+      $('l-email').value = verified.email || '';
+      setMsg($('l-msg'), 'Email verified successfully. You can now sign in with your password.', 'good');
+    }
+    if (resetToken) {
+      $('rs-code').value = resetToken;
+      $('rs-box').classList.remove('hidden');
+      setMsg($('l-msg'), 'Choose your new password below.', 'good');
+      setTimeout(() => $('rs-password').focus(), 50);
+    }
+  } catch (e) { setMsg($('l-msg'), errText(e), 'err'); }
+  try { await refresh(); } catch (e) { $('role').textContent = 'The WIL Tracker could not load its data. Reload the page. (' + errText(e) + ')'; return; }
+  setInterval(async () => { const ae = document.activeElement; if (document.hidden || (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) return; try { D = await API('getData', A()); afterData(); } catch (e) {} }, 90000);
+})();
+})();
