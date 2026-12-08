@@ -968,9 +968,9 @@ $('staff-out').addEventListener('click', async () => { const old = staffToken; s
 rateInputs($('w-rate')); rateInputs($('ar-rate'));
 (async () => {
   try {
-    const loc = await new Promise(resolve => google.script.url.getLocation(resolve));
-    const verifyToken = loc && loc.parameter && loc.parameter.verify;
-    const resetToken = loc && loc.parameter && loc.parameter.reset;
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verify');
+    const resetToken = params.get('reset');
     if (verifyToken) {
       const verified = await API('verifyEmail', verifyToken);
       $('l-email').value = verified.email || '';
