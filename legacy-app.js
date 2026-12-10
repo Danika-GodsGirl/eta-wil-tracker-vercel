@@ -35,6 +35,7 @@ const ERR = {
 };
 Object.assign(ERR, {
   wrong_password: 'That password does not match this email.',
+  bad_setup_password: 'Use at least 10 characters with a letter and a number. Enter up to 72 characters (fewer for some symbols).',
   bad_password: 'Use a password of at least 10 characters containing both letters and a number.',
   no_invite: 'This email has not been added yet. Ask your WIL manager or campus coordinator to add it first.',
   account_exists: 'An account already exists for this email. Use Sign in or Forgot password.',
@@ -49,6 +50,11 @@ Object.assign(ERR, {
   wait: 'Please wait a minute before trying again.',
   too_large: 'That record is too large to save. Shorten the text and try again.',
   no_student: 'That student could not be found. Refresh the page and try again.',
+  bad_student_number_access: 'That student number could not be added to your campus. Ask a WIL manager to check it.',
+  bad_student_number: 'Type the student number.',
+  bad_setup_link: 'This staff setup link is invalid, expired or already used. Ask for a new link.',
+  email_not_configured: 'The tracker cannot send account emails yet. Contact your WIL manager for help signing in.',
+  email_failed: 'The email provider could not send the message. Contact your WIL manager.',
   no_activity: 'That activity could not be found. Refresh the page and try again.',
   no_log: 'That entry could not be found. Refresh the page and try again.',
   no_programme: 'That programme could not be found.',
@@ -76,7 +82,7 @@ const progName = id => { const p = get('programmes', id); return p ? p.name : (i
 const progCode = id => { const p = get('programmes', id); return p ? (p.code || id) : (id || '—'); };
 const courseOf = (pid, code) => { const p = get('programmes', pid); return p && (p.courses || []).find(c => c.code === code); };
 const courseLabel = (pid, code) => { if (!code) return '—'; const c = courseOf(pid, code); return c ? code + ' ' + c.title : code; };
-const stuName = s => s ? ((s.first || '') + ' ' + (s.last || '')).trim() : '—';
+const studentLabel = s => s?.studentNo || '—';
 function setToken(t, em) { token = t; myEmail = em; try { if (t) { sessionStorage.setItem('wilTok', t); sessionStorage.setItem('wilEmail', em); } else { sessionStorage.removeItem('wilTok'); sessionStorage.removeItem('wilEmail'); } } catch (e) {} }
 async function refresh() { D = await API('getData', A()); afterData(); }
 function apply(view) { D = view; afterData(); return view; }
@@ -186,8 +192,8 @@ function renderMe() {
   const s = get('students', curStudent);
   if (!s) { $('me-name').textContent = 'No student record is linked to ' + myEmail; $('me-sub').textContent = 'Ask your WIL coordinator to check your email on the student list.'; $('me-tiles').replaceChildren(); $('me-logs').replaceChildren(); return; }
   const st = stuStats(s);
-  $('me-name').textContent = stuName(s);
-  $('me-sub').textContent = `${progName(s.programmeId)} · Year ${s.year || 1} · ${s.campus || 'campus not set'}${s.studentNo ? ' · ' + s.studentNo : ''}`;
+  $('me-name').textContent = studentLabel(s);
+  $('me-sub').textContent = `${progName(s.programmeId)} · Year ${s.year || 1} · ${s.campus || 'campus not set'}`;
   const tiles = [['Approved WIL hours', fmtH(st.appr), 'c4'], ['Waiting for approval', fmtH(st.pend), 'c3'], ['Required this year', st.req ? fmtH(st.req) : 'not set', 'c1'], ['Complete', st.pct == null ? '—' : Math.round(st.pct * 100) + '%', 'c2'], ['WIL status', st.status, 'c6']];
   $('me-tiles').replaceChildren(...tiles.map(([l, v, c]) => h('div', { class: 'tile' }, h('div', { class: 'lbl', text: l }), h('div', { class: 'big ' + c, text: v, style: String(v).length > 8 ? 'font-size:20px' : null }))));
   $('me-track').replaceWith(Object.assign(track(st.pct, st.req ? st.pend / st.req : 0), { id: 'me-track' }));
@@ -267,7 +273,7 @@ function reflectionsDocx(s) {
   if (logo) out.push(D_.img('rId2', 1828800, 954000));
   const st = stuStats(s);
   out.push(D_.para('My WIL reflections', 'Title'));
-  out.push(D_.label('Student', stuName(s) + (s.studentNo ? ' (' + s.studentNo + ')' : '')));
+  out.push(D_.label('Student number', studentLabel(s)));
   out.push(D_.label('Programme', progName(s.programmeId) + ', Year ' + (s.year || 1)));
   out.push(D_.label('Campus', s.campus || '—'));
   out.push(D_.label('Approved WIL hours', fmtH(st.appr) + (st.req ? ' of ' + fmtH(st.req) + ' required' : '')));
@@ -295,7 +301,7 @@ $('rf-dl').addEventListener('click', ev => run(ev.currentTarget, $('rf-msg'), as
   const s = get('students', curStudent); if (!s) throw new Error('no_student');
   if (!reflState(s).ok) throw new Error('not_concluded');
   const blob = reflectionsDocx(s), a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = `WIL reflections ${stuName(s)}.docx`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  a.href = URL.createObjectURL(blob); a.download = `WIL reflections ${studentLabel(s)}.docx`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }, 'Your Word document is downloading.'));
 function renderMyActs(s) {
   const only = stuCourses(s);
@@ -353,7 +359,7 @@ function logCard(l, mode) {
   const st = LST[l.status] || LST.pending;
   const head = h('div', { class: 'top' },
     h('div', null,
-      mode === 'student' ? null : h('div', null, h('b', { text: stuName(s) }), h('span', { class: 'kind', text: ` · ${progCode(s.programmeId)} Yr ${s.year || 1} · ${s.campus || ''}${s.studentNo ? ' · ' + s.studentNo : ''}` })),
+      mode === 'student' ? null : h('div', null, h('b', { text: studentLabel(s) }), h('span', { class: 'kind', text: ` · ${progCode(s.programmeId)} Yr ${s.year || 1} · ${s.campus || ''}` })),
       h('div', null, h('b', { text: (a.title || '(activity removed)') + (a.own ? ' (own WIL activity)' : '') }), h('span', { class: 'kind', text: ' · ' + courseLabel(l.programmeId || s.programmeId, l.courseCode || a.courseCode) + (a.wilType ? ' · ' + a.wilType : '') })),
       h('div', { class: 'kind', text: `${l.date ? fmtDate(l.date) + ' · ' : ''}${l.sessions || 1} × ${fmtH(l.hoursEach)} h = ` }, h('b', { text: fmtH(l.hours) + ' hours', style: 'color:#FFA25E' }), document.createTextNode(l.location === 'campus' ? ' · on campus' : (l.partnerId && get('partners', l.partnerId) ? ' · at ' + get('partners', l.partnerId).name : (l.workplace ? ' · at ' + l.workplace : '')))), l.mentorName ? h('div', { class: 'kind', text: 'Mentor / supervisor: ' + mentorText(l) }) : null),
     h('div', { class: 'actions', style: 'align-items:flex-start' }, h('span', { class: 'badge ' + st[1], text: st[0] })));
@@ -385,9 +391,9 @@ function logCard(l, mode) {
 ['f-campus', 'f-prog'].forEach(id => $(id).addEventListener('change', renderMe));
 $('reg-open').addEventListener('click', () => { $('reg-box').classList.toggle('hidden'); fill($('reg-campus'), campusOpts('Choose your campus'), false); fill($('reg-prog'), progOpts('Choose your programme'), false); if ($('f-campus').value) $('reg-campus').value = $('f-campus').value; });
 $('reg-go').addEventListener('click', ev => {
-  const d = { campus: $('reg-campus').value, programmeId: $('reg-prog').value, year: $('reg-year').value, studentNo: $('reg-no').value.trim(), first: $('reg-first').value.trim(), last: $('reg-last').value.trim(), email: $('reg-email').value.trim(), password: $('reg-password').value };
+  const d = { campus: $('reg-campus').value, programmeId: $('reg-prog').value, year: $('reg-year').value, studentNo: $('reg-no').value.trim(), email: $('reg-email').value.trim(), password: $('reg-password').value };
   if (!d.campus || !d.programmeId) return setMsg($('reg-msg'), 'Choose your campus and programme.', 'err');
-  if (!d.studentNo || !d.first || !d.last) return setMsg($('reg-msg'), 'Type your student number, first name and surname.', 'err');
+  if (!d.studentNo) return setMsg($('reg-msg'), 'Type your student number.', 'err');
   run(ev.currentTarget, $('reg-msg'), async () => { const r = await API('registerStudent', d); $('reg-password').value = ''; $('reg-box').classList.add('hidden'); return r; }, r => 'Verification email sent to ' + r.email + '.');
 });
 $('f-go').addEventListener('click', ev => {
@@ -536,7 +542,7 @@ function renderDash() {
 function renderRev() {
   fill($('r-campus'), campusOpts('All campuses')); fill($('r-prog'), progOpts('All programmes')); fill($('r-course'), courseOpts($('r-prog').value, 'All courses'));
   const st = $('r-status').value, cm = $('r-campus').value, pg = $('r-prog').value, co = $('r-course').value, q = $('r-search').value.trim().toLowerCase();
-  const ls = list('logs').filter(l => { const s = get('students', l.studentId) || {}; return (!st || l.status === st) && (!cm || s.campus === cm) && (!pg || s.programmeId === pg) && (!co || l.courseCode === co) && (!q || (stuName(s) + ' ' + (s.studentNo || '')).toLowerCase().includes(q)); }).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const ls = list('logs').filter(l => { const s = get('students', l.studentId) || {}; return (!st || l.status === st) && (!cm || s.campus === cm) && (!pg || s.programmeId === pg) && (!co || l.courseCode === co) && (!q || String(s.studentNo || '').toLowerCase().includes(q)); }).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const shown = ls.slice(0, 150);
   $('r-count').textContent = ls.length + ' entr' + (ls.length === 1 ? 'y' : 'ies') + (ls.length > 150 ? ' (first 150 shown; narrow the filters)' : '') + ' · ' + fmtH(ls.reduce((t, l) => t + (Number(l.hours) || 0), 0)) + ' hours';
   $('r-list').replaceChildren(...(shown.length ? shown.map(l => logCard(l, 'staff')) : [h('p', { class: 'muted', text: 'No entries match.' })]));
@@ -547,24 +553,23 @@ $('r-search').addEventListener('input', renderRev);
 function renderStu() {
   fill($('s-campus'), campusOpts('All campuses')); fill($('s-prog'), progOpts('All programmes'));
   const cm = $('s-campus').value, pg = $('s-prog').value, yr = $('s-year').value, stt = $('s-status').value, q = $('s-search').value.trim().toLowerCase();
-  const rows = filtStudents(cm, pg, yr).map(s => Object.assign({ s }, stuStats(s))).filter(x => (!stt || (stt === '_self' ? (x.s.selfRegistered && !x.s.verified) : x.status === stt)) && (!q || (stuName(x.s) + ' ' + (x.s.studentNo || '')).toLowerCase().includes(q))).sort((a, b) => stuName(a.s).localeCompare(stuName(b.s)));
+  const rows = filtStudents(cm, pg, yr).map(s => Object.assign({ s }, stuStats(s))).filter(x => (!stt || (stt === '_self' ? (x.s.selfRegistered && !x.s.verified) : x.status === stt)) && (!q || String(x.s.studentNo || '').toLowerCase().includes(q))).sort((a, b) => studentLabel(a.s).localeCompare(studentLabel(b.s)));
   const shown = rows.slice(0, 400);
   $('s-rows').replaceChildren(...(shown.length ? shown.map(x => { const s = x.s, part = s.partnerId && get('partners', s.partnerId);
-    return h('tr', null, h('td', null, h('div', { text: stuName(s) }), h('div', { class: 'kind', text: s.studentNo || '' }), s.selfRegistered && !s.verified ? h('div', null, h('span', { class: 'badge b-pending', text: 'Self-registered: to confirm' }), isCoord() ? h('button', { type: 'button', class: 'small ok', text: 'Confirm', style: 'margin-left:4px', onclick: ev => run(ev.currentTarget, $('sm-msg'), async () => apply(await API('save', A(), 'students', s.id, { verified: true })), '') }) : null) : null), h('td', { text: s.campus || '—' }), h('td', null, h('div', { text: progCode(s.programmeId) }), stuCourses(s) ? h('div', { class: 'kind', text: stuCourses(s).length + ' course' + (stuCourses(s).length === 1 ? '' : 's') + ' only' }) : null), h('td', { class: 'num', text: s.year || 1 }),
+    return h('tr', null, h('td', null, h('div', { text: studentLabel(s) }), s.selfRegistered && !s.verified ? h('div', null, h('span', { class: 'badge b-pending', text: 'Self-registered: to confirm' }), isCoord() ? h('button', { type: 'button', class: 'small ok', text: 'Confirm', style: 'margin-left:4px', onclick: ev => run(ev.currentTarget, $('sm-msg'), async () => apply(await API('save', A(), 'students', s.id, { verified: true })), '') }) : null) : null), h('td', { text: s.campus || '—' }), h('td', null, h('div', { text: progCode(s.programmeId) }), stuCourses(s) ? h('div', { class: 'kind', text: stuCourses(s).length + ' course' + (stuCourses(s).length === 1 ? '' : 's') + ' only' }) : null), h('td', { class: 'num', text: s.year || 1 }),
       h('td', null, h('div', { text: part ? part.name : '—' }), h('div', { class: 'kind', text: [s.orientation === 'Yes' ? 'oriented' : '', s.contract === 'Yes' ? 'contract' : '', part && part.siteStatus === 'Approved' ? 'site approved' : '', s.supervisor ? 'supervisor: ' + s.supervisor : ''].filter(Boolean).join(' · ') })),
       h('td', { class: 'num', text: x.req ? fmtH(x.req) : '—' }), h('td', { class: 'num', text: fmtH(x.appr) }), h('td', { class: 'num', text: fmtH(x.pend) }), h('td', null, track(x.pct, x.req ? x.pend / x.req : 0), h('div', { class: 'kind', text: x.pct == null ? '' : Math.round(x.pct * 100) + '%' })),
       h('td', null, h('span', { class: 'badge ' + STB[x.status], text: x.status }), s.risk === 'High' ? h('span', { class: 'badge b-high', text: 'High risk', style: 'margin-left:4px' }) : null),
-      h('td', { class: 'kind', text: s.email ? s.email : 'not yet' }),
       h('td', { class: 'coordcol' + (isCoord() ? '' : ' hidden') }, h('button', { type: 'button', class: 'small', text: 'Monitor / edit', onclick: () => openStu(s) })));
-  }) : [h('tr', null, h('td', { colspan: 12, class: 'muted', text: list('students').length ? 'No students match.' : 'No students yet. Upload them in Set-up.' }))]));
+  }) : [h('tr', null, h('td', { colspan: 11, class: 'muted', text: list('students').length ? 'No students match.' : 'No students yet. Upload them in Set-up.' }))]));
   $('s-count').textContent = rows.length + ' student' + (rows.length === 1 ? '' : 's') + (rows.length > 400 ? ' (first 400 shown)' : '') + '.';
 }
 ['s-campus', 's-prog', 's-year', 's-status'].forEach(id => $(id).addEventListener('change', renderStu));
 $('s-search').addEventListener('input', renderStu);
 function openStu(s) {
-  editStu = s.id; $('sm-box').classList.remove('hidden'); $('sm-title').textContent = 'Monitoring: ' + stuName(s);
+  editStu = s.id; $('sm-box').classList.remove('hidden'); $('sm-title').textContent = 'Monitoring: ' + studentLabel(s);
   fill($('sm-campus'), campusOpts('—'), false); fill($('sm-prog'), progOpts(), false); fill($('sm-partner'), partnerOpts('—'), false);
-  const m = { 'sm-no': 'studentNo', 'sm-first': 'first', 'sm-last': 'last', 'sm-campus': 'campus', 'sm-prog': 'programmeId', 'sm-year': 'year', 'sm-email': 'email', 'sm-req': 'requiredHours', 'sm-partner': 'partnerId', 'sm-orient': 'orientation', 'sm-contract': 'contract', 'sm-sup': 'supervisor', 'sm-mid': 'midDate', 'sm-end': 'endDate', 'sm-risk': 'risk', 'sm-wd': 'withdrawn', 'sm-midfb': 'midFeedback', 'sm-endfb': 'endFeedback', 'sm-notes': 'notes' };
+  const m = { 'sm-no': 'studentNo', 'sm-campus': 'campus', 'sm-prog': 'programmeId', 'sm-year': 'year', 'sm-email': 'email', 'sm-req': 'requiredHours', 'sm-partner': 'partnerId', 'sm-orient': 'orientation', 'sm-contract': 'contract', 'sm-sup': 'supervisor', 'sm-mid': 'midDate', 'sm-end': 'endDate', 'sm-risk': 'risk', 'sm-wd': 'withdrawn', 'sm-midfb': 'midFeedback', 'sm-endfb': 'endFeedback', 'sm-notes': 'notes' };
   Object.entries(m).forEach(([id, k]) => { $(id).value = s[k] == null ? '' : String(s[k]); });
   if (!$('sm-year').value) $('sm-year').value = '1';
   courseChecks($('sm-courses'), s.programmeId, s.courses);
@@ -573,13 +578,13 @@ function openStu(s) {
 }
 $('sm-cancel').addEventListener('click', () => $('sm-box').classList.add('hidden'));
 $('sm-save').addEventListener('click', ev => {
-  const d = { studentNo: $('sm-no').value, first: $('sm-first').value, last: $('sm-last').value, campus: $('sm-campus').value, programmeId: $('sm-prog').value, year: Number($('sm-year').value), email: $('sm-email').value, requiredHours: $('sm-req').value === '' ? '' : Number($('sm-req').value), partnerId: $('sm-partner').value, orientation: $('sm-orient').value, contract: $('sm-contract').value, supervisor: $('sm-sup').value, midDate: $('sm-mid').value, endDate: $('sm-end').value, risk: $('sm-risk').value, withdrawn: $('sm-wd').value, midFeedback: $('sm-midfb').value, endFeedback: $('sm-endfb').value, notes: $('sm-notes').value };
+  const d = { studentNo: $('sm-no').value, campus: $('sm-campus').value, programmeId: $('sm-prog').value, year: Number($('sm-year').value), email: $('sm-email').value, requiredHours: $('sm-req').value === '' ? '' : Number($('sm-req').value), partnerId: $('sm-partner').value, orientation: $('sm-orient').value, contract: $('sm-contract').value, supervisor: $('sm-sup').value, midDate: $('sm-mid').value, endDate: $('sm-end').value, risk: $('sm-risk').value, withdrawn: $('sm-wd').value, midFeedback: $('sm-midfb').value, endFeedback: $('sm-endfb').value, notes: $('sm-notes').value };
   d.courses = d.programmeId === (get('students', editStu) || {}).programmeId ? pickedCourses($('sm-courses')) : [];
   if (!$('sm-el-wrap').classList.contains('hidden')) d.electives = pickedElectives($('sm-el'));
   run(ev.currentTarget, $('sm-msg'), async () => apply(await API('save', A(), 'students', editStu, d)), 'Saved.');
 });
 $('sm-reset').addEventListener('click', ev => run(ev.currentTarget, $('sm-msg'), async () => apply(await API('resetStudent', A(), editStu, false)), 'A secure password-reset link was emailed to the student.'));
-$('sm-unlink').addEventListener('click', ev => run(ev.currentTarget, $('sm-msg'), async () => { apply(await API('resetStudent', A(), editStu, true)); $('sm-email').value = ''; }, 'Email unlinked: the student can link their name again.'));
+$('sm-unlink').addEventListener('click', ev => run(ev.currentTarget, $('sm-msg'), async () => { apply(await API('resetStudent', A(), editStu, true)); $('sm-email').value = ''; }, 'Email unlinked: the student can link their student record again.'));
 $('sm-del').addEventListener('click', ev => { const b = ev.currentTarget; const n = (LOGS_BY_STU[editStu] || []).length; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = n ? `Confirm: hide (keeps ${n} entries)` : 'Confirm remove'; return; } delete b.dataset.arm; b.textContent = 'Remove student'; run(b, $('sm-msg'), async () => { apply(n ? await API('save', A(), 'students', editStu, { archived: true }) : await API('save', A(), 'students', editStu, null)); $('sm-box').classList.add('hidden'); }); });
 // ================= PARTNERS =================
 function renderPar() {
@@ -672,15 +677,22 @@ $('g-prog').addEventListener('change', renderSet);
 $('g-save').addEventListener('click', ev => { const p = get('programmes', $('g-prog').value); const req = {}; $('g-req').querySelectorAll('input').forEach(i => { if (i.value !== '') req[i.dataset.y] = Number(i.value); }); run(ev.currentTarget, $('g-msg'), async () => apply(await API('save', A(), 'programmes', p.id, { requiredHours: req, electivePct: Number($('g-pct').value) || 0, hoursPerCredit: Number($('g-hpc').value) || 10 })), 'Required hours saved.'); });
 $('gc-add').addEventListener('click', ev => { const p = get('programmes', $('g-prog').value); const c = { code: $('gc-code').value.trim().toUpperCase().replace(/\s+/g, ' '), title: $('gc-title').value.trim(), year: Number($('gc-year').value), credits: $('gc-cr').value === '' ? null : Number($('gc-cr').value), mandatory: '' }; if (!c.code || !c.title) return setMsg($('g-msg'), 'Type the code and title.', 'err'); if ((p.courses || []).some(x => x.code === c.code)) return setMsg($('g-msg'), 'That code is already in the programme.', 'err'); run(ev.currentTarget, $('g-msg'), async () => { apply(await API('save', A(), 'programmes', p.id, { courses: (p.courses || []).concat([c]), years: Math.max(p.years || 1, c.year) })); $('gc-code').value = ''; $('gc-title').value = ''; }, 'Course added.'); });
 $('ls-save').addEventListener('click', ev => { const d = {}; ['campuses', 'wilTypes', 'frequencies', 'deliveryModes'].forEach(k => d[k] = $('ls-' + k).value.split('\n').map(x => x.trim()).filter(Boolean)); run(ev.currentTarget, $('ls-msg'), async () => apply(await API('save', A(), 'settings', 'main', d)), 'Lists saved.'); });
-$('k-save').addEventListener('click', ev => { const id = ev.currentTarget.dataset.id || ''; run(ev.currentTarget, $('k-msg'), async () => { const v = await API('saveStaff', A(), id, $('k-name').value, $('k-role').value, $('k-campus').value, $('k-email').value); apply(v); $('k-name').value = ''; $('k-email').value = ''; delete $('k-save').dataset.id; return v._result; }, r => r && r.emailSent ? 'Coordinator saved and the invitation email was sent.' : 'Coordinator saved. Email delivery is not configured, so ask them to open the tracker and create an account.'); });
+$('k-save').addEventListener('click', ev => { const id = ev.currentTarget.dataset.id || ''; run(ev.currentTarget, $('k-msg'), async () => { const v = await API('saveStaff', A(), id, $('k-name').value, $('k-role').value, $('k-campus').value, $('k-email').value); apply(v); $('k-name').value = ''; $('k-email').value = ''; delete $('k-save').dataset.id; return v._result; }, r => r && r.emailSent ? 'Coordinator saved and the invitation email was sent.' : 'Coordinator saved. Email delivery is unavailable. Contact your WIL manager to arrange account setup.'); });
 // bulk upload
 function parseRows(text) {
   const lines = String(text || '').replace(/\r/g, '').split('\n').filter(l => l.trim());
   const first = lines[0] || '', delim = first.includes('\t') ? '\t' : (first.split(';').length > first.split(',').length ? ';' : ',');
   const split = l => delim === '\t' ? l.split('\t') : (() => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === delim && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; })();
   const rows = lines.map(l => split(l).map(x => x.trim()));
-  if (rows.length && /student|name|surname/i.test(rows[0].join(' '))) rows.shift();
-  return rows.filter(r => r.some(Boolean)).map(r => ({ studentNo: r[0] || '', first: r[1] || '', last: r[2] || '', year: r[3] || '', campus: matchCampus(r[4] || ''), email: r[5] || '', courses: matchCourses($('u-prog').value, r[6] || '') }));
+  const hasHeader = /^student\s*(no\.?|number|#)$/i.test(rows[0]?.[0] || '');
+  const header = hasHeader ? rows.shift() : [];
+  const legacyColumns = /^(first\s*name|forename)$/i.test(header[1] || '') && /^(last\s*name|surname)$/i.test(header[2] || '');
+  return rows.map(row => {
+    const fields = legacyColumns || (!hasHeader && row.length >= 7) ? [row[0], ...row.slice(3)] : row;
+    const [studentNo = '', year = '', campus = '', email = '', courseList = ''] = fields;
+    const courses = matchCourses($('u-prog').value, courseList);
+    return { studentNo, year, campus: matchCampus(campus), email, courses };
+  });
 }
 function matchCourses(pid, cell) {
   const p = get('programmes', pid); if (!p || !String(cell).trim()) return [];
@@ -688,7 +700,7 @@ function matchCourses(pid, cell) {
   return String(cell).split(/[\/;|,]+/).map(t => norm(t)).filter(Boolean).map(t => (p.courses || []).find(c => norm(c.code) === t)).filter(Boolean).map(c => c.code);
 }
 function matchCampus(c) { if (!c) return ''; const l = c.toLowerCase(); return (S().campuses || []).find(x => x.toLowerCase() === l || x.toLowerCase() === 'eta ' + l || x.toLowerCase().replace('eta ', '') === l) || c; }
-function preview() { PARSED = parseRows($('u-paste').value); $('u-preview').textContent = PARSED.length ? `${PARSED.length} student${PARSED.length === 1 ? '' : 's'} ready, e.g. ${PARSED.slice(0, 3).map(r => (r.first + ' ' + r.last).trim()).join(', ')}` : ''; }
+function preview() { PARSED = parseRows($('u-paste').value); $('u-preview').textContent = PARSED.length ? `${PARSED.length} student${PARSED.length === 1 ? '' : 's'} ready, e.g. ${PARSED.slice(0, 3).map(r => r.studentNo).join(', ')}` : ''; }
 $('u-paste').addEventListener('input', preview);
 $('u-file').addEventListener('change', async () => {
   const f = $('u-file').files[0]; if (!f) return;
@@ -721,18 +733,18 @@ async function readXlsx(buf) {
     out[ix] = t === 's' ? (sst[Number(v && v.textContent)] || '') : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map(x => x.textContent).join('') : (v ? v.textContent : ''); }); for (let k = 0; k < out.length; k++) if (out[k] == null) out[k] = ''; return out; }).filter(r => r.some(x => String(x).trim()));
 }
 $('u-tpl').addEventListener('click', () => {
-  const head = ['Student no.', 'First name', 'Surname', 'Year', 'Campus', 'Email', 'Courses (optional)'];
-  const how = [['How to fill in the Students sheet'], ['One file per programme: choose the programme on the upload screen.'], ['Student no., First name and Surname are required. Uploading the same student no. again updates that student.'], ['Year: 1, 2 or 3. Campus: one of the campuses below. Empty Year or Campus = the default chosen on the upload screen.'], ['Email: optional (students add it when they first log in).'], ['Courses: leave empty = all courses of the programme; or list course codes separated by / (e.g. SESC 1 30 / SESC 1 51).'], ['Then choose this file on the upload screen (Excel or CSV file) and click Upload students.'], [''], ['Campuses']].concat((S().campuses || []).map(c => [c])).concat([[''], ['Programmes']], list('programmes').sort((a, b) => (a.order || 0) - (b.order || 0)).map(p => [p.id + ': ' + p.name]));
-  const blob = XL.workbook([{ name: 'Students', rows: [head], widths: [14, 18, 20, 7, 14, 32, 34] }, { name: 'How to', rows: how, widths: [110] }]);
+  const head = ['Student number', 'Year', 'Campus', 'Email', 'Courses (optional)'];
+  const how = [['How to fill in the Students sheet'], ['One file per programme: choose the programme on the upload screen.'], ['Student number is required. Uploading the same number again updates that student within your access.'], ['Year: 1, 2 or 3. Campus: one of the campuses below. Empty Year or Campus = the default chosen on the upload screen.'], ['Email: optional for import. Provide the approved email before a student creates an account.'], ['Courses: leave empty = all courses of the programme; or list course codes separated by / (e.g. SESC 1 30 / SESC 1 51).'], ['Then choose this file on the upload screen (Excel or CSV file) and click Upload students.'], [''], ['Campuses']].concat((S().campuses || []).map(c => [c])).concat([[''], ['Programmes']], list('programmes').sort((a, b) => (a.order || 0) - (b.order || 0)).map(p => [p.id + ': ' + p.name]));
+  const blob = XL.workbook([{ name: 'Students', rows: [head], widths: [18, 7, 14, 32, 34] }, { name: 'How to', rows: how, widths: [110] }]);
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'eta WIL students upload template.xlsx'; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
 });
-$('u-go').addEventListener('click', ev => { preview(); if (!PARSED.length) return setMsg($('u-msg'), 'Paste rows or choose a CSV file first.', 'err'); run(ev.currentTarget, $('u-msg'), async () => { const v = await API('bulkStudents', A(), $('u-prog').value, PARSED, { year: $('u-year').value, campus: $('u-campus').value }); apply(v); $('u-paste').value = ''; $('u-file').value = ''; preview(); return v._result; }, r => `Done: ${r.added} added, ${r.updated} updated${r.skipped ? ', ' + r.skipped + ' empty rows skipped' : ''}. They are linked to ${progName($('u-prog').value)} and its courses.`); });
+$('u-go').addEventListener('click', ev => { preview(); if (!PARSED.length) return setMsg($('u-msg'), 'Paste rows or choose a CSV file first.', 'err'); run(ev.currentTarget, $('u-msg'), async () => { const v = await API('bulkStudents', A(), $('u-prog').value, PARSED, { year: $('u-year').value, campus: $('u-campus').value }); apply(v); $('u-paste').value = ''; $('u-file').value = ''; preview(); return v._result; }, r => `Done: ${r.added} added, ${r.updated} updated${r.skipped ? ', ' + r.skipped + ' rows skipped (missing numbers, duplicates or outside your access)' : ''}. They are linked to ${progName($('u-prog').value)} and its courses.`); });
 $('one-prog').addEventListener('change', () => courseChecks($('one-courses'), $('one-prog').value, []));
 $('one-go').addEventListener('click', ev => {
-  const r = { studentNo: $('one-no').value, first: $('one-first').value.trim(), last: $('one-last').value.trim(), year: $('one-year').value, campus: $('one-campus').value, email: $('one-email').value.trim(), courses: pickedCourses($('one-courses')) };
+  const r = { studentNo: $('one-no').value, year: $('one-year').value, campus: $('one-campus').value, email: $('one-email').value.trim(), courses: pickedCourses($('one-courses')) };
   if (!$('one-prog').value) return setMsg($('u-msg'), 'Choose the programme.', 'err');
-  if (!r.first || !r.last) return setMsg($('u-msg'), 'Type the first name and surname.', 'err');
-  run(ev.currentTarget, $('u-msg'), async () => { const v = await API('bulkStudents', A(), $('one-prog').value, [r], {}); apply(v); ['one-no', 'one-first', 'one-last', 'one-email'].forEach(i => $(i).value = ''); courseChecks($('one-courses'), $('one-prog').value, []); return v._result; }, x => (x && x.updated ? 'Student updated (same student no. already on the list).' : 'Student added') + (r.courses.length ? ` to ${r.courses.length} course${r.courses.length === 1 ? '' : 's'} of ${progName($('one-prog').value)}.` : ` to ${progName($('one-prog').value)} and all its courses.`));
+  if (!r.studentNo.trim()) return setMsg($('u-msg'), 'Type the student number.', 'err');
+  run(ev.currentTarget, $('u-msg'), async () => { const v = await API('bulkStudents', A(), $('one-prog').value, [r], {}); apply(v); ['one-no', 'one-email'].forEach(i => $(i).value = ''); courseChecks($('one-courses'), $('one-prog').value, []); if (v._result.skipped) throw new Error('bad_student_number_access'); return v._result; }, x => (x && x.updated ? 'Student updated (same student no. already on the list).' : 'Student added') + (r.courses.length ? ` to ${r.courses.length} course${r.courses.length === 1 ? '' : 's'} of ${progName($('one-prog').value)}.` : ` to ${progName($('one-prog').value)} and all its courses.`));
 });
 // ================= EXPORT =================
 const XL = (() => {
@@ -789,10 +801,10 @@ return { workbook, zip };
 
 $('x-xlsx').addEventListener('click', ev => run(ev.currentTarget, $('x-msg'), async () => {
   const d10 = x => x ? String(x).slice(0, 10) : '';
-  const s1 = [['Student no.', 'First name', 'Surname', 'Campus', 'Programme', 'Year', 'Email (log-in)', 'Host site', 'Orientation', 'Contract', 'Supervisor', 'Required hrs', 'Approved hrs', 'Pending hrs', '% complete', 'WIL status', 'Risk', 'Mid-point review', 'Mid feedback', 'End-point review', 'End feedback', 'Notes']];
-  list('students').filter(s => !s.archived).sort((a, b) => stuName(a).localeCompare(stuName(b))).forEach(s => { const x = stuStats(s), p = s.partnerId && get('partners', s.partnerId); s1.push([s.studentNo || '', s.first || '', s.last || '', s.campus || '', progName(s.programmeId), s.year || 1, s.email || '', p ? p.name : '', s.orientation || '', s.contract || '', s.supervisor || '', x.req || '', r1(x.appr), r1(x.pend), x.pct == null ? '' : Math.round(x.pct * 100) / 100, x.status, s.risk || '', d10(s.midDate), s.midFeedback || '', d10(s.endDate), s.endFeedback || '', s.notes || '']); });
-  const s2 = [['Student', 'Student no.', 'Campus', 'Programme', 'Year', 'Course', 'WIL activity', 'WIL type', 'Date', 'Sessions', 'Hours each', 'Hours', 'Where', 'Workplace', 'Mentor / supervisor', 'Mentor phone', 'Mentor email', 'Status', 'Reviewed by', 'Reviewed on', 'Reflection', 'Relevance (1-5)', 'Learning (1-5)', 'Organisation (1-5)', 'Student rating comment', 'Staff comments', 'Logged on']];
-  list('logs').sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).forEach(l => { const s = get('students', l.studentId) || {}, a = logAct(l), p = l.partnerId && get('partners', l.partnerId), r = l.studentRating || {}; s2.push([stuName(s), s.studentNo || '', s.campus || '', progName(s.programmeId), s.year || 1, courseLabel(s.programmeId, l.courseCode || a.courseCode), (a.title || '') + (a.own ? ' (own)' : ''), a.wilType || '', d10(l.date), l.sessions || 1, l.hoursEach || '', l.hours || 0, locText(l), p ? p.name : (l.workplace || ''), l.mentorName || '', l.mentorPhone || '', l.mentorEmail || '', l.status, l.reviewedBy || '', d10(l.reviewedAt), l.reflection || '', r.relevance || '', r.learning || '', r.organisation || '', r.note || '', (l.comments || []).map(c => c.by + ' (' + c.role + ', ' + d10(c.at) + '): ' + c.text).join(' | '), d10(l.createdAt)]); });
+  const s1 = [['Student number', 'Campus', 'Programme', 'Year', 'Host site', 'Orientation', 'Contract', 'Supervisor', 'Required hrs', 'Approved hrs', 'Pending hrs', '% complete', 'WIL status', 'Risk', 'Mid-point review', 'Mid feedback', 'End-point review', 'End feedback', 'Notes']];
+  list('students').filter(s => !s.archived).sort((a, b) => studentLabel(a).localeCompare(studentLabel(b))).forEach(s => { const x = stuStats(s), p = s.partnerId && get('partners', s.partnerId); s1.push([s.studentNo || '', s.campus || '', progName(s.programmeId), s.year || 1, p ? p.name : '', s.orientation || '', s.contract || '', s.supervisor || '', x.req || '', r1(x.appr), r1(x.pend), x.pct == null ? '' : Math.round(x.pct * 100) / 100, x.status, s.risk || '', d10(s.midDate), s.midFeedback || '', d10(s.endDate), s.endFeedback || '', s.notes || '']); });
+  const s2 = [['Student number', 'Campus', 'Programme', 'Year', 'Course', 'WIL activity', 'WIL type', 'Date', 'Sessions', 'Hours each', 'Hours', 'Where', 'Workplace', 'Mentor / supervisor', 'Mentor phone', 'Mentor email', 'Status', 'Reviewed by', 'Reviewed on', 'Reflection', 'Relevance (1-5)', 'Learning (1-5)', 'Organisation (1-5)', 'Student rating comment', 'Staff comments', 'Logged on']];
+  list('logs').sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).forEach(l => { const s = get('students', l.studentId) || {}, a = logAct(l), p = l.partnerId && get('partners', l.partnerId), r = l.studentRating || {}; s2.push([s.studentNo || '', s.campus || '', progName(s.programmeId), s.year || 1, courseLabel(s.programmeId, l.courseCode || a.courseCode), (a.title || '') + (a.own ? ' (own)' : ''), a.wilType || '', d10(l.date), l.sessions || 1, l.hoursEach || '', l.hours || 0, locText(l), p ? p.name : (l.workplace || ''), l.mentorName || '', l.mentorPhone || '', l.mentorEmail || '', l.status, l.reviewedBy || '', d10(l.reviewedAt), l.reflection || '', r.relevance || '', r.learning || '', r.organisation || '', r.note || '', (l.comments || []).map(c => c.by + ' (' + c.role + ', ' + d10(c.at) + '): ' + c.text).join(' | '), d10(l.createdAt)]); });
   const logs = list('logs'), rates = list('arate');
   const s3 = [['Programme', 'Course', 'WIL activity', 'WIL type', 'Campus', 'Period', 'Frequency', 'Delivery mode', 'Staff lead', 'Where', 'Partner / venue', 'Mentor / supervisor', 'Mentor phone', 'Mentor email', 'Planned students', 'Expected hrs', 'Status', 'Risk', 'Learning outcome', 'Instructions', 'Notes', 'Entries', 'Approved hrs', 'Old dashboard hrs', 'Student mean rating', 'Staff mean rating', 'Created by']];
   list('activities').forEach(a => { const ls = logs.filter(l => l.activityId === a.id), p = a.partnerId && get('partners', a.partnerId); const sm = mean(ls.map(l => rMean(l.studentRating)).filter(x => x != null)), tm = mean(rates.filter(r => r.activityId === a.id).map(rMean).filter(x => x != null)); s3.push([progName(a.programmeId), courseLabel(a.programmeId, a.courseCode), a.title, a.wilType || '', a.campus || 'All campuses', a.period || '', a.frequency || '', a.deliveryMode || '', a.staffLead || '', locText(a), p ? p.name : (a.venue || ''), a.mentorName || '', a.mentorPhone || '', a.mentorEmail || '', a.plannedStudents == null ? '' : a.plannedStudents, a.plannedHours == null ? '' : a.plannedHours, (a.archived ? 'Removed; ' : '') + (a.status || ''), a.risk || '', a.learningOutcome || '', a.description || '', a.notes || '', ls.length, r1(ls.filter(l => l.status === 'approved').reduce((t, l) => t + (Number(l.hours) || 0), 0)), a.legacyHours || '', sm == null ? '' : Math.round(sm * 100) / 100, tm == null ? '' : Math.round(tm * 100) / 100, a.createdBy || '']); });
@@ -803,7 +815,7 @@ $('x-xlsx').addEventListener('click', ev => run(ev.currentTarget, $('x-msg'), as
   rates.forEach(r => { const a = get('activities', r.activityId) || {}; s5.push([r.role === 'lecturer' ? 'Lecturer' : 'Coordinator', r.by, a.campus || 'All campuses', progName(a.programmeId), a.courseCode || '', a.title || '', a.wilType || '', r.relevance || '', r.learning || '', r.organisation || '', Math.round((rMean(r) || 0) * 100) / 100, r.note || '', d10(r.at)]); });
   const evRows = k => { const its = evItems(k), ops = evOpens(k); const rows = [['Campus', 'Programme', 'Year', 'Course'].concat(k === 'lecturer' ? ['Lecturer'] : [], ['Submitted'], its.map((it, i) => (i + 1) + '. ' + it.t), ops)];
     list('evals').filter(e => e.kind === k).sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(e => rows.push([e.campus || '', progName(e.programmeId), e.year || 1, courseLabel(e.programmeId, e.courseCode)].concat(k === 'lecturer' ? [e.lecturer || ''] : [], [d10(e.at)], its.map((it, i) => it.s[(e.r || [])[i] - 1] || ''), ops.map((q, j) => (e.o || [])[j] || '')))); return rows; };
-  const blob = XL.workbook([{ name: 'Students', rows: s1, widths: [12, 14, 16, 16, 34, 6, 26, 24, 10, 10, 18, 10, 10, 10, 10, 12, 8, 12, 30, 12, 30, 24] }, { name: 'WIL entries', rows: s2, widths: [22, 12, 14, 30, 6, 34, 34, 18, 11, 8, 9, 8, 24, 10, 18, 11, 60, 9, 9, 9, 30, 50, 11] }, { name: 'WIL activities', rows: s3, widths: [30, 34, 36, 18, 16, 16, 12, 12, 16, 24, 9, 9, 12, 8, 30, 40, 24, 8, 10, 10, 10, 10, 18] }, { name: 'Partners', rows: s4, widths: [28, 12, 22, 28, 16, 18, 14, 14, 16, 18, 9, 14, 10, 12, 20, 12, 9, 24, 20] }, { name: 'Ratings', rows: s5, widths: [12, 18, 14, 30, 12, 34, 18, 9, 9, 9, 7, 40, 11] }, { name: 'Course evaluations', rows: evRows('course'), widths: [14, 30, 6, 34, 11].concat(evItems('course').map(() => 18), evOpens('course').map(() => 40)) }, { name: 'Lecturer evaluations', rows: evRows('lecturer'), widths: [14, 30, 6, 34, 22, 11].concat(evItems('lecturer').map(() => 16), evOpens('lecturer').map(() => 50)) }]);
+  const blob = XL.workbook([{ name: 'Students', rows: s1, widths: [18, 16, 34, 6, 24, 10, 10, 18, 10, 10, 10, 10, 12, 8, 12, 30, 12, 30, 24] }, { name: 'WIL entries', rows: s2, widths: [18, 14, 30, 6, 34, 34, 18, 11, 8, 9, 8, 24, 24, 18, 18, 26, 12, 20, 12, 60, 9, 9, 9, 30, 50, 11] }, { name: 'WIL activities', rows: s3, widths: [30, 34, 36, 18, 16, 16, 12, 12, 16, 24, 9, 9, 12, 8, 30, 40, 24, 8, 10, 10, 10, 10, 18] }, { name: 'Partners', rows: s4, widths: [28, 12, 22, 28, 16, 18, 14, 14, 16, 18, 9, 14, 10, 12, 20, 12, 9, 24, 20] }, { name: 'Ratings', rows: s5, widths: [12, 18, 14, 30, 12, 34, 18, 9, 9, 9, 7, 40, 11] }, { name: 'Course evaluations', rows: evRows('course'), widths: [14, 30, 6, 34, 11].concat(evItems('course').map(() => 18), evOpens('course').map(() => 40)) }, { name: 'Lecturer evaluations', rows: evRows('lecturer'), widths: [14, 30, 6, 34, 22, 11].concat(evItems('lecturer').map(() => 16), evOpens('lecturer').map(() => 50)) }]);
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `eta WIL tracker ${new Date().toISOString().slice(0, 10)}.xlsx`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }, 'Excel file downloaded.'));
 // ================= COURSE AND LECTURER EVALUATIONS =================
@@ -965,6 +977,22 @@ $('staff-go').addEventListener('click', ev => { const email = $('staff-email').v
 $('staff-password').addEventListener('keydown', e => { if (e.key === 'Enter') $('staff-go').click(); });
 $('staff-out').addEventListener('click', async () => { const old = staffToken; staffToken = ''; try { sessionStorage.removeItem('wilStaffToken'); await API('signOut', old); } catch (e) {} tab = 'me'; await refresh(); });
 // ================= start =================
+const setupToken = new URLSearchParams(window.location.hash.slice(1)).get('staff-setup');
+if (setupToken) {
+  history.replaceState(history.state, '', location.pathname + location.search);
+  $('staff-setup').classList.remove('hidden');
+  const password = $('staff-setup-password');
+  const button = $('staff-setup-go');
+  password.addEventListener('keydown', ev => { if (ev.key === 'Enter') button.click(); });
+  button.addEventListener('click', () => run(button, $('staff-setup-msg'), async () => {
+    const result = await API('completeStaffSetup', setupToken, password.value);
+    password.value = '';
+    $('staff-setup-form').classList.add('hidden');
+    $('staff-email').value = result.email;
+    await refresh().catch(() => {});
+  }, 'Your password is set. Use “Sign in to staff tools” below with your eta email. If another user is signed in, sign out first.').catch(() => {}));
+  password.focus();
+}
 rateInputs($('w-rate')); rateInputs($('ar-rate'));
 (async () => {
   try {

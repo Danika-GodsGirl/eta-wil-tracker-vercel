@@ -54,7 +54,69 @@ test('coordinator receives anonymous evaluation results', async () => {
   const data = await service.dispatch('getData',[{}],coordinator.ctx);
   const evaluation = Object.entries(data).find(([p]) => p.startsWith('evals/'));
   assert.ok(evaluation);
+  assert.doesNotMatch(evaluation[0], /demo-student/);
   assert.equal(Object.prototype.hasOwnProperty.call(evaluation[1],'studentId'),false);
+});
+
+test('student numbers replace stored names for students and staff, and imports discard name columns', async () => {
+  const fixture = (await db.readAll())['students/demo-student'];
+  await db.put([{ path:'students/demo-student', data:{ ...fixture, first:'Old', last:'Name' } }]);
+  const staff = await login('coordinator@example.test','staff');
+  const lecturer = await login('lecturer@example.test','staff');
+  const student = await login('student@example.test');
+  for (const { ctx } of [staff, lecturer, student]) {
+    const record = (await service.dispatch('getData', [], ctx))['students/demo-student'];
+    assert.equal(record.studentNo, 'DEMO001');
+    assert.equal(record.first, undefined);
+    assert.equal(record.last, undefined);
+  }
+  assert.equal(service.view(lecturer.ctx.all, lecturer.ctx.who)['students/demo-student'].email, undefined);
+  assert.equal((await db.readAll())['students/demo-student'].first, 'Old');
+  const result = await service.dispatch('bulkStudents', [{}, 'BESL', [
+    { studentNo:'90901', first:'Do not', last:'Store' },
+    { studentNo:'90901' },
+    { studentNo:'DEMO002', email:'wrong-campus@example.test' }
+  ]], staff.ctx);
+  assert.deepEqual([result._result.added, result._result.skipped], [1, 2]);
+  const imported = Object.values(await db.readAll()).find(record => record.studentNo === '90901');
+  assert.equal(imported.first, undefined);
+  assert.equal(imported.last, undefined);
+  assert.equal((await db.readAll())['students/demo-other-campus'].email, 'other.student@example.test');
+});
+
+test('when account email is unavailable the tracker reports it and creates no account', async () => {
+  const ctx = await service.context('');
+  delete process.env.ALLOW_DEV_LINKS;
+  delete process.env.RESEND_API_KEY;
+  await assert.rejects(service.dispatch('registerAccount', ['owner@example.test', 'A-new-pass123'], ctx), /email_not_configured/);
+  await assert.rejects(service.dispatch('requestPasswordReset', ['unknown@example.test'], ctx), /email_not_configured/);
+});
+
+test('one-time staff links expire, only apply to their specified owner and cannot be reused', async () => {
+  const email = 'manager-setup@example.test';
+  await db.put([{ path:'staff/manager-setup', data:{ name:'Test Manager', role:'owner', email } }]);
+  const valid = db.randomToken();
+  const expired = db.randomToken();
+  const wrongRole = db.randomToken();
+  const soon = new Date(Date.now() + 60000).toISOString();
+  process.env.WIL_STAFF_SETUP_LINKS = JSON.stringify([
+    { email, hash:db.hashToken(valid), expiresAt:soon },
+    { email, hash:db.hashToken(expired), expiresAt:new Date(Date.now() - 60000).toISOString() },
+    { email:'coordinator@example.test', hash:db.hashToken(wrongRole), expiresAt:soon }
+  ]);
+  try {
+    const ctx = await service.context('');
+    const setup = (token, password='Dummy-private123') => service.dispatch('completeStaffSetup', [token, password], ctx);
+    await assert.rejects(setup(expired), /bad_setup_link/);
+    await assert.rejects(setup(wrongRole), /bad_setup_link/);
+    await assert.rejects(setup(valid, 'short'), /bad_setup_password/);
+    assert.deepEqual(await setup(valid), { email });
+    await assert.rejects(setup(valid, 'Another-dummy123'), /bad_setup_link/);
+    const loggedIn = await service.dispatch('staffLogin', [email, 'Dummy-private123'], ctx);
+    assert.equal((await service.context(loggedIn.__session)).who.staff.role, 'owner');
+  } finally {
+    delete process.env.WIL_STAFF_SETUP_LINKS;
+  }
 });
 
 test.after(async () => { await db.getPool().end(); });
