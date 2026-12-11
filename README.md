@@ -8,9 +8,11 @@ The original Google Apps Script project is not connected to, edited or replaced 
 
 Everyone uses one sign-in page: students, lecturers, campus coordinators and WIL managers.
 
-1. **Create an account.** A coordinator or manager first adds your email (students on the student list, staff under *Set-up → Staff accounts*). Choose **Create an account**, use that email, pick a password (10+ characters with a letter and a number) and open the confirmation link we email you.
-2. **Sign in** with your email and password. Tick **Keep me signed in** on your own device to stay signed in for 30 days; otherwise you are signed out after 12 hours.
-3. **Forgot your password?** Choose **Forgot password?** and open the emailed link. A reset also confirms your email and signs you out on every other device.
+1. **First sign-in.** A coordinator or manager adds your approved email to your staff or student record. The WIL administrator issues you a temporary password. Enter it with your email and choose a personal password (at least 10 characters with a letter and a number).
+2. **Sign in again** with your new password. Tick **Keep me signed in** on your own device to stay signed in for 30 days. The standard session lasts 12 hours.
+3. **Forgot your password?** Ask the WIL administrator for another temporary password. Choosing a new personal password ends your older sessions.
+
+The configured WIL administrator generates passwords in **Set-up → Temporary passwords**. Each password applies to one email, expires after 72 hours, and is replaced when a new one is issued for that account.
 
 After five wrong passwords the account waits 15 minutes. Sign-in messages never reveal whether an email has an account.
 

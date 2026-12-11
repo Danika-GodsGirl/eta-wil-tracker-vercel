@@ -31,6 +31,17 @@ test('campus coordinator cannot see a student from another campus', async () => 
   assert.equal(data['students/demo-other-campus'], undefined);
 });
 
+test('older campus names remain accessible within the correct campus', async () => {
+  const { ctx } = await login('coordinator@example.test', 'staff');
+  const records = { ...ctx.all,
+    'students/older-cpt': { studentNo:'CPT-OLD', campus:'eta Cape Town' },
+    'students/older-jhb': { studentNo:'JHB-OLD', campus:'eta Johannesburg' }
+  };
+  const projection = service.view(records, ctx.who);
+  assert.equal(projection['students/older-cpt'].campus, 'eta CPT');
+  assert.equal(projection['students/older-jhb'], undefined);
+});
+
 test('student can submit a log and coordinator can approve it', async () => {
   const student = await login('student@example.test');
   let data = await service.dispatch('saveLog',[{},'',{
@@ -84,12 +95,12 @@ test('student numbers replace stored names for students and staff, and imports d
   assert.equal((await db.readAll())['students/demo-other-campus'].email, 'other.student@example.test');
 });
 
-test('when account email is unavailable the tracker reports it and creates no account', async () => {
+test('the development tracker refuses all account email requests', async () => {
   const ctx = await service.context('');
   delete process.env.ALLOW_DEV_LINKS;
   delete process.env.RESEND_API_KEY;
-  await assert.rejects(service.dispatch('registerAccount', ['owner@example.test', 'A-new-pass123'], ctx), /email_not_configured/);
-  await assert.rejects(service.dispatch('requestPasswordReset', ['unknown@example.test'], ctx), /email_not_configured/);
+  await assert.rejects(service.dispatch('registerAccount', ['owner@example.test', 'A-new-pass123'], ctx), /email_disabled/);
+  await assert.rejects(service.dispatch('requestPasswordReset', ['unknown@example.test'], ctx), /email_disabled/);
 });
 
 test('one-time staff links expire, only apply to their specified owner and cannot be reused', async () => {
@@ -158,43 +169,84 @@ test('a lock that has run out does not re-lock on the next slip', async () => {
   assert.equal(ok.role, 'lecturer');
 });
 
-test('a password reset link verifies the account and signs out other devices', async () => {
-  const pool = db.getPool();
+test('temporary password administration belongs to the configured manager', async () => {
   const anon = await service.context('');
-  const other = await service.dispatch('signIn', ['other.student@example.test', 'DemoPass123!'], anon);
-  await pool.query("UPDATE wil_accounts SET verified=FALSE WHERE email='other.student@example.test'");
-  const raw = db.randomToken();
-  await pool.query(`INSERT INTO wil_email_tokens(token_hash,account_id,purpose,expires_at) VALUES($1,'demo-other-account','reset',NOW()+INTERVAL '1 hour')`, [db.hashToken(raw)]);
-  await assert.rejects(service.dispatch('confirmPasswordReset', [raw, 'short'], anon), /bad_password/);
-  assert.deepEqual(await service.dispatch('confirmPasswordReset', [raw, 'Fresh-pass-456'], anon), { email: 'other.student@example.test' });
-  assert.equal((await service.context(other.__session)).who.account, null);
-  await assert.rejects(service.dispatch('confirmPasswordReset', [raw, 'Fresh-pass-789'], anon), /bad_link/);
-  const again = await service.dispatch('signIn', ['other.student@example.test', 'Fresh-pass-456'], anon);
-  assert.equal(again.staff, false);
+  const { ctx:owner } = await login('owner@example.test','staff');
+  const { ctx:coordinator } = await login('coordinator@example.test','staff');
+  await assert.rejects(service.dispatch('issueTemporaryPassword', ['student@example.test'], owner), /not_allowed/);
+  await assert.rejects(service.dispatch('removeStaff', [{}, 'demo-lecturer'], owner), /not_allowed/);
+  process.env.WIL_ACCOUNT_ADMIN_EMAIL = 'owner@example.test';
+  try {
+    assert.equal(service.view(owner.all, owner.who)._me.accountAdmin, true);
+    assert.equal(service.view(coordinator.all, coordinator.who)._me.accountAdmin, false);
+    assert.equal(service.view(coordinator.all, coordinator.who)['staff/demo-owner'], undefined);
+    await assert.rejects(service.dispatch('issueTemporaryPassword', ['student@example.test'], anon), /not_allowed/);
+    await assert.rejects(service.dispatch('issueTemporaryPassword', ['student@example.test'], coordinator), /not_allowed/);
+    await assert.rejects(service.dispatch('issueTemporaryPassword', ['unknown@example.test'], owner), /no_invite/);
+  } finally { delete process.env.WIL_ACCOUNT_ADMIN_EMAIL; }
 });
 
-test('email requests give the same answer whether or not the account exists', async () => {
-  process.env.ALLOW_DEV_LINKS = 'true';
+test('temporary credentials are isolated per user and require a personal password before granting access', async () => {
+  const student = 'new-student-manual@example.test', lecturer = 'new-lecturer-manual@example.test';
+  await db.put([
+    { path:'students/manual-account-test', data:{ studentNo:'DEMO-MANUAL', email:student, campus:'eta CPT', programmeId:'BESL' } },
+    { path:'staff/manual-lecturer-test', data:{name:'Demo Manual Lecturer', email:lecturer, campus:'eta CPT', role:'lecturer'} }
+  ]);
+  const anon = await service.context('');
+  const { ctx:owner } = await login('owner@example.test','staff');
+  process.env.WIL_ACCOUNT_ADMIN_EMAIL = 'owner@example.test';
   try {
-    const anon = await service.context('');
-    assert.equal(await service.dispatch('requestPasswordReset', ['unknown@example.test'], anon), true);
-    assert.equal(await service.dispatch('resendVerification', ['unknown@example.test'], anon), true);
-    assert.equal(await service.dispatch('requestPasswordReset', ['student@example.test'], anon), true);
-    // a second request inside a minute is absorbed quietly rather than sending another email
-    assert.equal(await service.dispatch('requestPasswordReset', ['student@example.test'], anon), true);
-    const { rows } = await db.getPool().query("SELECT COUNT(*)::int AS n FROM wil_email_tokens t JOIN wil_accounts a ON a.id=t.account_id WHERE a.email='student@example.test' AND t.purpose='reset'");
-    assert.equal(rows[0].n, 1);
-    await assert.rejects(service.dispatch('requestPasswordReset', ['not-an-email'], anon), /bad_email/);
-  } finally { delete process.env.ALLOW_DEV_LINKS; }
+    const issued = await service.dispatch('issueTemporaryPassword', [student], owner);
+    const other = await service.dispatch('issueTemporaryPassword', [lecturer], owner);
+    assert.notEqual(issued.password, other.password);
+    assert.ok(new Date(issued.expiresAt) > new Date());
+    const first = await service.dispatch('signIn', [student,issued.password], anon);
+    assert.deepEqual(first, { email:student, firstSignIn:true });
+    await assert.rejects(service.dispatch('chooseFirstPassword', [lecturer,issued.password,'Private-2468'], anon), /bad_temporary_password/);
+    await assert.rejects(service.dispatch('chooseFirstPassword', [student,issued.password,issued.password], anon), /bad_setup_password/);
+    await service.dispatch('chooseFirstPassword', [student,issued.password,'Private-2468'], anon);
+    await assert.rejects(service.dispatch('chooseFirstPassword', [student,issued.password,'Other-2468'], anon), /bad_temporary_password/);
+    const signed = await service.dispatch('signIn', [student,'Private-2468'], anon);
+    assert.equal(signed.role,'student');
+    await service.dispatch('chooseFirstPassword', [lecturer,other.password,'Unique-7788'], anon);
+    const staff = await service.dispatch('signIn', [lecturer,'Unique-7788'], anon);
+    assert.equal(staff.role,'lecturer');
+  } finally { delete process.env.WIL_ACCOUNT_ADMIN_EMAIL; }
+});
+
+test('a replacement invalidates the old temporary password and a completed reset revokes existing sessions', async () => {
+  const email = 'other.student@example.test';
+  const anon = await service.context('');
+  const previouslySigned = await service.dispatch('signIn', [email,'DemoPass123!'], anon);
+  const { ctx:owner } = await login('owner@example.test','staff');
+  const pool = db.getPool();
+  process.env.WIL_ACCOUNT_ADMIN_EMAIL = 'owner@example.test';
+  try {
+    const issue = () => service.dispatch('issueTemporaryPassword',[email],owner);
+    const expired = await issue();
+    await pool.query('UPDATE wil_temporary_passwords SET expires_at=NOW()-INTERVAL \'1 minute\' WHERE email=$1',[email]);
+    await assert.rejects(service.dispatch('chooseFirstPassword',[email,expired.password,'New-pass-456'],anon), /bad_temporary_password/);
+    const oldPassword = await issue();
+    const freshPassword = await issue();
+    await assert.rejects(service.dispatch('chooseFirstPassword',[email,oldPassword.password,'New-pass-456'],anon), /bad_temporary_password/);
+    assert.ok((await service.context(previouslySigned.__session)).who.account);
+    await service.dispatch('chooseFirstPassword',[email,freshPassword.password,'New-pass-456'],anon);
+    assert.equal((await service.context(previouslySigned.__session)).who.account,null);
+    const current = await service.dispatch('signIn',[email,'New-pass-456'],anon);
+    assert.ok(current.__session);
+  } finally { delete process.env.WIL_ACCOUNT_ADMIN_EMAIL; }
 });
 
 test('staff removed and added back can sign in again', async () => {
   const owner = await login('owner@example.test', 'staff');
-  await service.dispatch('removeStaff', [{}, 'demo-lecturer'], owner.ctx);
-  await assert.rejects(service.dispatch('signIn', ['lecturer@example.test', 'DemoPass123!'], await service.context('')), /account_disabled/);
-  await service.dispatch('saveStaff', [{}, 'demo-lecturer', 'Demo Cape Town Lecturer', 'lecturer', 'eta CPT', 'lecturer@example.test'], (await login('owner@example.test', 'staff')).ctx);
-  const back = await service.dispatch('signIn', ['lecturer@example.test', 'DemoPass123!'], await service.context(''));
-  assert.equal(back.role, 'lecturer');
+  process.env.WIL_ACCOUNT_ADMIN_EMAIL = 'owner@example.test';
+  try {
+    await service.dispatch('removeStaff', [{}, 'demo-lecturer'], owner.ctx);
+    await assert.rejects(service.dispatch('signIn', ['lecturer@example.test', 'DemoPass123!'], await service.context('')), /account_disabled/);
+    await service.dispatch('saveStaff', [{}, 'demo-lecturer', 'Demo Cape Town Lecturer', 'lecturer', 'eta CPT', 'lecturer@example.test'], owner.ctx);
+    const back = await service.dispatch('signIn', ['lecturer@example.test', 'DemoPass123!'], await service.context(''));
+    assert.equal(back.role, 'lecturer');
+  } finally { delete process.env.WIL_ACCOUNT_ADMIN_EMAIL; }
 });
 
 test('the student demo is flagged so the page can offer the way back', async () => {

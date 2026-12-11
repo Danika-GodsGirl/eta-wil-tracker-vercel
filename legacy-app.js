@@ -27,10 +27,10 @@ const API = async (fn, ...a) => {
 };
 const ERR = {
   not_allowed: 'You are not allowed to do that.', not_signed_in: 'Please sign in again.',
-  too_many: 'Too many unsuccessful attempts. Wait 15 minutes or reset your password by email.',
-  bad_email: 'Type a valid email address.', no_account: 'There is no account for this email yet. Create an account first.',
+  too_many: 'Too many unsuccessful attempts. Wait 15 minutes or ask your WIL administrator for a temporary password.',
+  bad_email: 'Type a valid email address.', no_account: 'Ask your WIL administrator for an account and a temporary password.',
   short_reflection: 'Write a reflection of at least a few sentences.', bad_hours: 'Type the hours (more than 0).',
-  locked: 'This entry is already approved and cannot be changed.', wait: 'Wait a minute before asking for another email.',
+  locked: 'This entry is already approved and cannot be changed.', wait: 'Please wait a minute before trying again.',
   no_rating: 'Choose a rating for at least one item.', bad_name: 'Type a name.',
   not_concluded: 'Your WIL activities are not all concluded yet.', eval_incomplete: 'Please answer every statement.',
   eval_lecturer: "Type your lecturer's name.", eval_course: 'Choose a course from your programme.',
@@ -39,12 +39,12 @@ const ERR = {
   contact_needed: 'Give the mentor or supervisor name and a phone number or email so the hours can be verified.'
 };
 Object.assign(ERR, {
-  wrong_password: 'That email and password do not match. Try again, or reset your password.',
-  bad_setup_password: 'Use at least 10 characters with a letter and a number. Enter up to 72 characters (fewer for some symbols).',
+  wrong_password: 'That email and password do not match. Ask your WIL administrator for a temporary password if you need one.',
+  bad_setup_password: 'Choose a new password with at least 10 characters, a letter and a number. Use up to 72 characters, or fewer for some symbols.',
   bad_password: 'Use a password of at least 10 characters containing both letters and a number.',
   no_invite: 'This email has not been added yet. Ask your WIL manager or campus coordinator to add it first.',
-  account_exists: 'An account already exists for this email. Use Sign in or Forgot password.',
-  not_verified: 'Confirm your email first: open the link we emailed you. Need a new one? Use the button below.',
+  account_exists: 'An account already exists for this email. Sign in or ask your WIL administrator for help.',
+  not_verified: 'Ask your WIL administrator for a temporary password to finish setting up this account.',
   account_disabled: 'This account has been disabled. Contact your WIL manager or coordinator.',
   staff_email: 'Use the coordinator’s valid eta College email address.',
   email_taken: 'That email is already assigned to another staff account.',
@@ -58,8 +58,8 @@ Object.assign(ERR, {
   bad_student_number_access: 'That student number could not be added to your campus. Ask a WIL manager to check it.',
   bad_student_number: 'Type the student number.',
   bad_setup_link: 'This staff setup link is invalid, expired or already used. Ask for a new link.',
-  email_not_configured: 'The tracker cannot send account emails yet. Contact your WIL manager for help signing in.',
-  email_failed: 'The email provider could not send the message. Contact your WIL manager.',
+  email_disabled: 'Account emails are turned off. Ask your WIL administrator for a temporary password.',
+  bad_temporary_password: 'That temporary password has expired, changed or already been used. Ask your WIL administrator for a new one.',
   no_activity: 'That activity could not be found. Refresh the page and try again.',
   no_log: 'That entry could not be found. Refresh the page and try again.',
   no_programme: 'That programme could not be found.',
@@ -103,6 +103,7 @@ function afterData() {
   const wasIn = !document.body.classList.contains('auth');
   staff = me.staff || null;
   myEmail = me.email || (staff && staff.email) || '';
+  if (!me.accountAdmin) clearTemporaryDisplay();
   document.body.classList.remove('booting');
   document.body.classList.toggle('auth', !signedIn());
   if (!signedIn()) { closeLogForm(); if (wasIn) showView('signin'); }
@@ -182,7 +183,7 @@ const TABS = [
   ['set', 'Set-up', isCoord, 'sliders']
 ];
 const homeTab = () => isStaff() ? 'dash' : 'me';
-function go(k) { tab = k; try { history.replaceState(null, '', '#' + k); } catch (e) {} renderAll(); window.scrollTo(0, 0); }
+function go(k) { if (k !== 'set') clearTemporaryDisplay(); tab = k; try { history.replaceState(null, '', '#' + k); } catch (e) {} renderAll(); window.scrollTo(0, 0); }
 function renderNav() {
   const visible = TABS.filter(t => t[2]());
   if (!visible.find(t => t[0] === tab)) tab = homeTab();
@@ -605,6 +606,7 @@ function renderStu() {
 ['s-campus', 's-prog', 's-year', 's-status'].forEach(id => $(id).addEventListener('change', renderStu));
 $('s-search').addEventListener('input', renderStu);
 function openStu(s) {
+  $('sm-reset').classList.toggle('hidden', !D._me?.accountAdmin);
   editStu = s.id; $('sm-box').classList.remove('hidden'); $('sm-title').textContent = 'Monitoring: ' + studentLabel(s);
   fill($('sm-campus'), campusOpts('—'), false); fill($('sm-prog'), progOpts(), false); fill($('sm-partner'), partnerOpts('—'), false);
   const m = { 'sm-no': 'studentNo', 'sm-campus': 'campus', 'sm-prog': 'programmeId', 'sm-year': 'year', 'sm-email': 'email', 'sm-req': 'requiredHours', 'sm-partner': 'partnerId', 'sm-orient': 'orientation', 'sm-contract': 'contract', 'sm-sup': 'supervisor', 'sm-mid': 'midDate', 'sm-end': 'endDate', 'sm-risk': 'risk', 'sm-wd': 'withdrawn', 'sm-midfb': 'midFeedback', 'sm-endfb': 'endFeedback', 'sm-notes': 'notes' };
@@ -621,7 +623,14 @@ $('sm-save').addEventListener('click', ev => {
   if (!$('sm-el-wrap').classList.contains('hidden')) d.electives = pickedElectives($('sm-el'));
   run(ev.currentTarget, $('sm-msg'), async () => apply(await API('save', A(), 'students', editStu, d)), 'Saved.');
 });
-$('sm-reset').addEventListener('click', ev => run(ev.currentTarget, $('sm-msg'), async () => apply(await API('resetStudent', A(), editStu, false)), 'A secure password-reset link was emailed to the student.'));
+$('sm-reset').addEventListener('click', () => {
+  const email = get('students', editStu)?.email;
+  if (!email) return setMsg($('sm-msg'), 'Save the student’s approved email first.', 'err');
+  clearTemporaryDisplay();
+  $('account-access-email').value = email;
+  go('set');
+  $('account-access-email').focus();
+});
 $('sm-unlink').addEventListener('click', ev => run(ev.currentTarget, $('sm-msg'), async () => { apply(await API('resetStudent', A(), editStu, true)); $('sm-email').value = ''; }, 'Email unlinked: the student can link their student record again.'));
 $('sm-del').addEventListener('click', ev => { const b = ev.currentTarget; const n = (LOGS_BY_STU[editStu] || []).length; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = n ? `Confirm: hide (keeps ${n} entries)` : 'Confirm remove'; return; } delete b.dataset.arm; b.textContent = 'Remove student'; run(b, $('sm-msg'), async () => { apply(n ? await API('save', A(), 'students', editStu, { archived: true }) : await API('save', A(), 'students', editStu, null)); $('sm-box').classList.add('hidden'); }); });
 // ================= PARTNERS =================
@@ -702,8 +711,9 @@ function renderSet() {
   }
   const st = S();
   ['campuses', 'wilTypes', 'frequencies', 'deliveryModes'].forEach(k => { const el = $('ls-' + k); if (document.activeElement !== el && el.dataset.v !== JSON.stringify(st[k] || [])) { el.value = (st[k] || []).join('\n'); el.dataset.v = JSON.stringify(st[k] || []); } });
-  $('accounts-card').classList.toggle('hidden', !isOwner());
-  if (isOwner()) {
+  $('accounts-card').classList.toggle('hidden', !D._me?.accountAdmin);
+  $('account-access-card').classList.toggle('hidden', !D._me?.accountAdmin);
+  if (D._me?.accountAdmin) {
     const ks = list('staff').sort((a, b) => a.name.localeCompare(b.name));
     $('k-rows').replaceChildren(...(ks.length ? ks.map(k => h('tr', null, h('td', { text: k.name }), h('td', { text: k.email || '—' }), h('td', { text: k.role === 'manager' ? 'WIL manager' : k.role }), h('td', { text: k.campus || 'All campuses' }), h('td', null, h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'small', text: 'Change', onclick: () => { $('k-name').value = k.name; $('k-role').value = k.role === 'manager' ? 'coordinator' : k.role; $('k-campus').value = k.campus || ''; $('k-email').value = k.email || ''; $('k-save').dataset.id = k.id; setMsg($('k-msg'), 'Changing ' + k.name + '. Confirm the eta College email before saving.'); } }),
@@ -711,11 +721,42 @@ function renderSet() {
       : [h('tr', null, h('td', { colspan: 5, class: 'muted', text: 'No campus coordinators have been added yet.' }))]));
   }
 }
+function clearTemporaryDisplay() {
+  $('account-access-password').value = '';
+  $('account-access-result').classList.add('hidden');
+  setMsg($('account-access-msg'), '');
+}
+
+$('account-access-email').addEventListener('input', clearTemporaryDisplay);
+$('account-access-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  clearTemporaryDisplay();
+  const email = $('account-access-email').value.trim();
+  run($('account-access-go'), $('account-access-msg'), async () => {
+    const result = await API('issueTemporaryPassword', email);
+    if (tab !== 'set' || !D._me?.accountAdmin || $('account-access-email').value.trim().toLowerCase() !== result.email) return;
+    $('account-access-password').value = result.password;
+    $('account-access-result').classList.remove('hidden');
+    return result;
+  }, result => result ? 'One-time password for ' + result.email + '. It is valid for 72 hours and is shown only here.' : '').catch(() => {});
+});
+$('account-access-copy').addEventListener('click', async () => {
+  const password = $('account-access-password');
+  if (!password.value) return;
+  try {
+    await navigator.clipboard.writeText(password.value);
+    setMsg($('account-access-msg'), 'Copied. Share it privately with the approved user.', 'good');
+  } catch (e) {
+    password.select();
+    setMsg($('account-access-msg'), 'Copy the selected password and share it privately.');
+  }
+});
+
 $('g-prog').addEventListener('change', renderSet);
 $('g-save').addEventListener('click', ev => { const p = get('programmes', $('g-prog').value); const req = {}; $('g-req').querySelectorAll('input').forEach(i => { if (i.value !== '') req[i.dataset.y] = Number(i.value); }); run(ev.currentTarget, $('g-msg'), async () => apply(await API('save', A(), 'programmes', p.id, { requiredHours: req, electivePct: Number($('g-pct').value) || 0, hoursPerCredit: Number($('g-hpc').value) || 10 })), 'Required hours saved.'); });
 $('gc-add').addEventListener('click', ev => { const p = get('programmes', $('g-prog').value); const c = { code: $('gc-code').value.trim().toUpperCase().replace(/\s+/g, ' '), title: $('gc-title').value.trim(), year: Number($('gc-year').value), credits: $('gc-cr').value === '' ? null : Number($('gc-cr').value), mandatory: '' }; if (!c.code || !c.title) return setMsg($('g-msg'), 'Type the code and title.', 'err'); if ((p.courses || []).some(x => x.code === c.code)) return setMsg($('g-msg'), 'That code is already in the programme.', 'err'); run(ev.currentTarget, $('g-msg'), async () => { apply(await API('save', A(), 'programmes', p.id, { courses: (p.courses || []).concat([c]), years: Math.max(p.years || 1, c.year) })); $('gc-code').value = ''; $('gc-title').value = ''; }, 'Course added.'); });
 $('ls-save').addEventListener('click', ev => { const d = {}; ['campuses', 'wilTypes', 'frequencies', 'deliveryModes'].forEach(k => d[k] = $('ls-' + k).value.split('\n').map(x => x.trim()).filter(Boolean)); run(ev.currentTarget, $('ls-msg'), async () => apply(await API('save', A(), 'settings', 'main', d)), 'Lists saved.'); });
-$('k-save').addEventListener('click', ev => { const id = ev.currentTarget.dataset.id || ''; run(ev.currentTarget, $('k-msg'), async () => { const v = await API('saveStaff', A(), id, $('k-name').value, $('k-role').value, $('k-campus').value, $('k-email').value); apply(v); $('k-name').value = ''; $('k-email').value = ''; delete $('k-save').dataset.id; return v._result; }, r => r && r.emailSent ? 'Coordinator saved and the invitation email was sent.' : 'Coordinator saved. Email delivery is unavailable. Contact your WIL manager to arrange account setup.'); });
+$('k-save').addEventListener('click', ev => { const id = ev.currentTarget.dataset.id || ''; run(ev.currentTarget, $('k-msg'), async () => { const v = await API('saveStaff', A(), id, $('k-name').value, $('k-role').value, $('k-campus').value, $('k-email').value); apply(v); $('k-name').value = ''; $('k-email').value = ''; delete $('k-save').dataset.id; return v._result; }, 'Staff role saved. The WIL administrator can now issue a temporary password.'); });
 // bulk upload
 function parseRows(text) {
   const lines = String(text || '').replace(/\r/g, '').split('\n').filter(l => l.trim());
@@ -1016,81 +1057,57 @@ function showView(v) {
   const first = document.querySelector(`.av-view[data-view="${v}"] input:not([type=hidden]):not([type=checkbox])`);
   if (first && !document.body.classList.contains('booting')) setTimeout(() => { if (!first.value) first.focus(); }, 30);
 }
-const carryEmail = () => $('l-email').value.trim() || $('f-email').value.trim() || $('fp-email').value.trim();
+let firstCredentials = null;
+function clearFirstPassword() {
+  firstCredentials = null;
+  ['first-password','first-password2'].forEach(id => { $(id).value = ''; });
+  $('first-account').textContent = '';
+}
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
-  const em = carryEmail(), v = b.dataset.go;
-  if (v === 'forgot' && em && !$('fp-email').value) $('fp-email').value = em;
-  if (v === 'register' && em && !$('f-email').value) $('f-email').value = em;
-  if (v === 'signin' && em && !$('l-email').value) $('l-email').value = em;
+  clearFirstPassword();
   document.querySelectorAll('.login .msg').forEach(m => setMsg(m, ''));
-  $('l-resend').classList.add('hidden');
-  showView(v);
+  showView('signin');
 }));
 document.querySelectorAll('[data-eye]').forEach(b => b.addEventListener('click', () => {
   const inp = $(b.dataset.eye), show = inp.type === 'password';
   inp.type = show ? 'text' : 'password'; b.replaceChildren(icon(show ? 'eyeoff' : 'eye')); b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
 }));
 const pwRules = { len: v => v.length >= 10, let: v => /[A-Za-z]/.test(v), num: v => /\d/.test(v) };
-const pwOk = v => Object.values(pwRules).every(f => f(v));
+const pwOk = v => Object.values(pwRules).every(f => f(v)) && new TextEncoder().encode(v).length <= 72;
 document.querySelectorAll('.pwhint').forEach(p => { const inp = $(p.dataset.for); inp.addEventListener('input', () => p.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('met', pwRules[x.dataset.r](inp.value)))); });
-let sentFor = { email: '', kind: '' };
-function showSent(email, kind) {
-  sentFor = { email, kind };
-  $('sent-t').textContent = kind === 'verify' ? `We sent a confirmation link to ${email}. Open it, then come back here to sign in.` : `If an account exists for ${email}, a password reset link is on its way.`;
-  setMsg($('sent-msg'), ''); showView('sent');
-}
-$('sent-again').addEventListener('click', ev => run(ev.currentTarget, $('sent-msg'), () => API(sentFor.kind === 'verify' ? 'resendVerification' : 'requestPasswordReset', sentFor.email), 'Sent again. Check your inbox and spam folder.').catch(() => {}));
 
 $('v-signin').addEventListener('submit', ev => {
   ev.preventDefault();
   const email = $('l-email').value.trim(), password = $('l-password').value;
-  $('l-resend').classList.add('hidden');
   if (!email || !password) return setMsg($('l-msg'), ERR.missing_login, 'err');
   run($('l-go'), $('l-msg'), async () => {
     const r = await API('signIn', email, password, $('l-remember').checked);
-    $('l-password').value = ''; setMsg($('l-msg'), '');
+    $('l-password').value = '';
+    if (r.firstSignIn) {
+      firstCredentials = { email: r.email, temporary: password };
+      $('first-account').textContent = 'Set a personal password for ' + r.email + '.';
+      showView('temporary');
+      return;
+    }
     curStudent = ''; tab = r.staff ? 'dash' : 'me';
     await refresh();
     toast(r.staff ? 'Welcome back, ' + (r.name || 'colleague') + '.' : 'Signed in.');
-    return r;
-  }, '').catch(e => { if (/not_verified/.test(e.message)) $('l-resend').classList.remove('hidden'); if (/wrong_password|too_many/.test(e.message)) $('l-password').select(); });
-});
-$('l-resend').addEventListener('click', ev => run(ev.currentTarget, $('l-msg'), async () => { await API('resendVerification', $('l-email').value.trim()); showSent($('l-email').value.trim(), 'verify'); }, '').catch(() => {}));
-
-$('v-register').addEventListener('submit', ev => {
-  ev.preventDefault();
-  const email = $('f-email').value.trim(), password = $('f-password').value;
-  if (!email) return setMsg($('f-msg'), 'Type the email your WIL coordinator added for you.', 'err');
-  if (!pwOk(password)) return setMsg($('f-msg'), ERR.bad_password, 'err');
-  if (password !== $('f-password2').value) return setMsg($('f-msg'), 'The two passwords are not the same.', 'err');
-  run($('f-go'), $('f-msg'), async () => {
-    const r = await API('registerAccount', email, password);
-    $('f-password').value = ''; $('f-password2').value = ''; $('l-email').value = r.email;
-    showSent(r.email, 'verify');
-    if (r.devLink) { setMsg($('sent-msg'), 'Local preview: verification link ' + r.devLink, 'good'); }
-    return r;
-  }, '').catch(() => {});
+  }, '').catch(e => { if (/wrong_password|too_many/.test(e.message)) $('l-password').select(); });
 });
 
-$('v-forgot').addEventListener('submit', ev => {
+$('v-temporary').addEventListener('submit', ev => {
   ev.preventDefault();
-  const email = $('fp-email').value.trim();
-  if (!email) return setMsg($('fp-msg'), 'Type your email first.', 'err');
-  run($('fp-go'), $('fp-msg'), async () => { await API('requestPasswordReset', email); showSent(email, 'reset'); }, '').catch(() => {});
-});
-
-$('v-reset').addEventListener('submit', ev => {
-  ev.preventDefault();
-  const password = $('rs-password').value;
-  if (!pwOk(password)) return setMsg($('rs-msg'), ERR.bad_password, 'err');
-  if (password !== $('rs-password2').value) return setMsg($('rs-msg'), 'The two passwords are not the same.', 'err');
-  run($('rs-go'), $('rs-msg'), async () => {
-    const r = await API('confirmPasswordReset', $('rs-code').value, password);
-    $('rs-password').value = ''; $('rs-password2').value = ''; $('rs-code').value = '';
-    $('l-email').value = r.email; showView('signin');
+  if (!firstCredentials) return showView('signin');
+  const password = $('first-password').value;
+  if (!pwOk(password) || password === firstCredentials.temporary) return setMsg($('first-msg'), ERR.bad_setup_password, 'err');
+  if (password !== $('first-password2').value) return setMsg($('first-msg'), 'The two passwords are not the same.', 'err');
+  run($('first-go'), $('first-msg'), async () => {
+    const result = await API('chooseFirstPassword', firstCredentials.email, firstCredentials.temporary, password);
+    clearFirstPassword();
+    $('l-email').value = result.email;
+    showView('signin');
     setMsg($('l-msg'), 'Password saved. Sign in with your new password.', 'good');
-    return r;
-  }, '').catch(e => { if (/bad_link|expired_link/.test(e.message)) setTimeout(() => { showView('forgot'); setMsg($('fp-msg'), errText(e), 'err'); }, 1800); });
+  }, '').catch(() => {});
 });
 
 let setupToken = '';
@@ -1116,6 +1133,7 @@ $('home').addEventListener('click', () => go(homeTab()));
 $('sign-out').addEventListener('click', async ev => {
   const btn = ev.currentTarget; btn.disabled = true; closeMenu();
   const was = myEmail;
+  clearTemporaryDisplay();
   try { await API('signOut'); } catch (e) {}
   curStudent = ''; tab = 'me'; D = {}; closeLogForm();
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
@@ -1129,22 +1147,17 @@ $('sign-out').addEventListener('click', async ev => {
 rateInputs($('w-rate')); rateInputs($('ar-rate'));
 (async () => {
   const params = new URLSearchParams(location.search), hash = new URLSearchParams(location.hash.slice(1));
-  const verifyToken = params.get('verify'), resetToken = params.get('reset');
+  const legacyEmailLink = params.has('verify') || params.has('reset');
   setupToken = hash.get('staff-setup') || '';
   const wanted = !setupToken && /^#[a-z]+$/.test(location.hash) ? location.hash.slice(1) : '';
   // Never leave a one-time link in the address bar or browser history.
-  if (verifyToken || resetToken || setupToken) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
-  let view = 'signin';
-  if (setupToken) view = 'setup';
-  else if (resetToken) { $('rs-code').value = resetToken; view = 'reset'; }
-  else if (verifyToken) {
-    try { const v = await API('verifyEmail', verifyToken); $('l-email').value = v.email || ''; setMsg($('l-msg'), 'Your email is confirmed. Sign in with your password.', 'good'); }
-    catch (e) { setMsg($('l-msg'), errText(e) + (/expired_link|bad_link/.test(e.message) ? ' Sign in to get a new link.' : ''), 'err'); }
-  }
+  if (legacyEmailLink || setupToken) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+  const view = setupToken ? 'setup' : 'signin';
+  if (legacyEmailLink && !setupToken) setMsg($('l-msg'), ERR.email_disabled, 'err');
   showView(view);
   try {
-    // A reset or setup link always shows its form, even if someone is signed in on this browser.
-    if (view === 'reset' || view === 'setup') { D = {}; document.body.classList.remove('booting'); document.body.classList.add('auth'); return; }
+    // Preserve the private manager setup form if a different account is signed in.
+    if (view === 'setup') { D = {}; document.body.classList.remove('booting'); document.body.classList.add('auth'); return; }
     await refresh();
     if (wanted && TABS.find(t => t[0] === wanted && t[2]())) { tab = wanted; renderAll(); }
   } catch (e) {

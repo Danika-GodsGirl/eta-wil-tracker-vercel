@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const port = 3217;
 const child = spawn(process.execPath,['scripts/dev.js'],{
   cwd:require('node:path').join(__dirname,'..'),
-  env:{...process.env,PORT:String(port),NODE_ENV:'test',ALLOW_EPHEMERAL_DEMO:'true',DEMO_SEED:'true'},
+  env:{...process.env,PORT:String(port),NODE_ENV:'test',DATABASE_URL:'',ALLOW_EPHEMERAL_DEMO:'true',DEMO_SEED:'true',WIL_ACCOUNT_ADMIN_EMAIL:'owner@example.test'},
   stdio:['ignore','pipe','pipe']
 });
 
@@ -16,6 +16,10 @@ async function waitForServer(){
   }
   throw new Error('Local preview did not start.');
 }
+
+const rpc = (method, args, cookie = '') => fetch(`http://127.0.0.1:${port}/api/rpc`, {
+  method:'POST', headers:{'content-type':'application/json',cookie}, body:JSON.stringify({method,args})
+});
 
 (async()=>{
   const health=await waitForServer();
@@ -32,6 +36,17 @@ async function waitForServer(){
   if(!health.ok||!page.ok||!html.includes('<title>eta WIL Tracker</title>'))throw new Error('Page or health check failed.');
   if(loginJson.result.name!=='Demo Cape Town Coordinator')throw new Error('Staff login failed.');
   if(!data['students/demo-student']||data['students/demo-other-campus'])throw new Error('Campus access boundary failed.');
-  console.log('HTTP integration verified: page, assets, health endpoint, one sign-in with a 30-day secure cookie, and campus-filtered data.');
+  if(health.email!=='disabled')throw new Error('Development email is not disabled.');
+  const manager = await rpc('signIn', ['owner@example.test','DemoPass123!']);
+  const managerCookie = manager.headers.get('set-cookie')?.split(';')[0];
+  const issued = (await (await rpc('issueTemporaryPassword',['student@example.test'],managerCookie)).json()).result;
+  const first = await rpc('signIn', [issued.email,issued.password]);
+  const firstResult = (await first.json()).result;
+  if(!firstResult?.firstSignIn||first.headers.get('set-cookie'))throw new Error('A temporary password must not create a session.');
+  const complete = await rpc('chooseFirstPassword', [issued.email,issued.password,'Personal-test-123']);
+  if(!complete.ok)throw new Error('The user could not choose a personal password.');
+  const final = await rpc('signIn', [issued.email,'Personal-test-123']);
+  if(!final.ok||!final.headers.get('set-cookie')||!(await final.json()).result?.role)throw new Error('The personal password could not sign in.');
+  console.log('HTTP integration verified: assets, campus scope, disabled email, and the complete administrator-issued password flow.');
 })().finally(()=>child.kill()).catch(error=>{console.error(error);process.exitCode=1;});
 

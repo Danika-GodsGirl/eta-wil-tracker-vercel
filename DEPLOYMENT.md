@@ -35,10 +35,7 @@ In **Settings → Environment Variables**, add:
 | `DEMO_SEED` | `true` | Loads only the fictional test records. |
 | `ALLOW_EPHEMERAL_DEMO` | `false` | Prevents accidental non-persistent storage on Vercel. |
 | `STAFF_EMAIL_DOMAIN` | `etacollege.com` | Restricts new staff accounts to the eta domain. |
-| `APP_URL` | Your final Vercel address | Creates correct verification/reset links. |
-| `RESEND_API_KEY` | Add when testing email | Sends invitations and secure account links. |
-| `EMAIL_FROM` | A verified sender | The name/address shown on account emails. |
-| `ALLOW_DEV_LINKS` | `false` | Prevents verification links appearing in API responses. |
+| `WIL_ACCOUNT_ADMIN_EMAIL` | The approved WIL manager’s email | Enables that signed-in manager to issue temporary passwords. |
 
 Apply the values to Production, Preview and Development as appropriate. Use a different database for preview deployments if possible.
 
@@ -52,9 +49,11 @@ Apply the values to Production, Preview and Development as appropriate. Use a di
 6. Submit a student WIL entry, approve it as coordinator, and confirm the student sees the approval.
 7. Submit an evaluation and confirm the coordinator result contains no student name or number.
 
-## 6. Email setup
+## 6. Set up development accounts
 
-For real registration and password reset, create a Resend account, verify an eta-owned sending domain and add `RESEND_API_KEY` plus `EMAIL_FROM` in Vercel. Do not use a personal mailbox or paste the key into source code.
+The pilot uses administrator-issued temporary passwords. In **Set-up**, save the user’s staff role and campus or add their student number and email. In **Temporary passwords**, enter that approved email and select **Generate temporary password**.
+
+Share the generated password privately with the intended user. It expires in 72 hours, and issuing a replacement invalidates the previous one. The user enters it on the normal sign-in screen and chooses a personal password before they can access the tracker. The **Temporary passwords** panel is available to the approved manager configured for that environment.
 
 ## 7. Remove fictional data only after sign-off
 
@@ -74,5 +73,5 @@ The cleanup removes only the explicit demonstration records and `@example.test` 
 
 ## 8. Go-live decision
 
-Do not switch students from the Apps Script platform until the Vercel pilot has passed role-by-role acceptance testing, email delivery, backup/restore testing and an approved data-migration rehearsal. Until then, the original platform stays unchanged and remains the source system.
+Keep the pilot on fictional records until the Vercel deployment has passed role-by-role acceptance testing, account setup and recovery, backup/restore testing, and an approved data-migration rehearsal.
 

@@ -11,9 +11,10 @@
 - One sign-in serves students and staff; "Keep me signed in" sets a 30-day secure cookie, otherwise 12 hours.
 - An unverified account only says so after the right password; unknown emails get the same answer as known ones.
 - A lock that has run out does not re-lock on the next wrong password.
-- A reset link sets the password, confirms the email, signs out other devices and cannot be reused.
+- Only the configured manager can issue temporary passwords. The recipient must choose a new password before the tracker creates a session.
+- Temporary passwords are specific to the approved email, expire after 72 hours, and cannot be reused or used after replacement. A completed password reset revokes existing sessions.
 - Staff removed and added back can sign in again; the student demo is flagged so the page shows the way back.
-- Browser run-through (Chrome, light and dark, desktop and phone width): create account → confirm email → sign in → log hours → change entry → reload and new tab stay signed in → sign out; staff sign-in → student demo → back to staff → approve.
+- The HTTP integration check covers the manual account flow from password issuance through permanent sign-in and confirms that account email is disabled.
 - `npm audit --omit=dev` reports zero known vulnerabilities.
 
 Automated command: `npm run verify`
