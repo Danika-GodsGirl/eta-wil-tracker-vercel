@@ -8,13 +8,19 @@ The original Google Apps Script project is not connected to, edited or replaced 
 
 Everyone uses one sign-in page: students, lecturers, campus coordinators and WIL managers.
 
-1. **First sign-in.** A coordinator or manager adds your approved email to your staff or student record. The WIL administrator issues you a temporary password. Enter it with your email and choose a personal password (at least 10 characters with a letter and a number).
+1. **First sign-in.** Staff add your approved email to your staff or student record. The WIL administrator issues you a temporary password. Enter it with your email and choose a personal password (at least 10 characters with a letter and a number).
 2. **Sign in again** with your new password. Tick **Keep me signed in** on your own device to stay signed in for 30 days. The standard session lasts 12 hours.
 3. **Forgot your password?** Ask the WIL administrator for another temporary password. Choosing a new personal password ends your older sessions.
 
 The configured WIL administrator generates passwords in **Set-up → Temporary passwords**. Each password applies to one email, expires after 72 hours, and is replaced when a new one is issued for that account.
 
 After five wrong passwords the account waits 15 minutes. Sign-in messages never reveal whether an email has an account.
+
+## Staff roles and classes
+
+1. The WIL administrator opens **Set-up → Staff accounts**, edits the member, selects their role and campus, and saves. For a lecturer, select a programme and course, click **Add class**, and repeat for each assigned course before saving. The administrator's own role is protected.
+2. The lecturer opens **Students → Add students to your class** and selects a class. They can add one student or upload an Excel or CSV list with student numbers and approved email addresses. The tracker uses the selected course's year and the lecturer's campus. Existing student records with conflicting details are skipped.
+3. The lecturer opens **Activities → New WIL activity**, selects an assigned programme and course, and adds the instructions. Students in that class see the activity under **My WIL → My WIL activities**. Coordinators and managers continue to approve WIL hours.
 
 ## What is included
 

@@ -259,5 +259,81 @@ test('the student demo is flagged so the page can offer the way back', async () 
   assert.equal(normal._me.demo, false);
 });
 
+test('the administrator can change another manager’s role and assign lecturer classes', async () => {
+  const owner = await login('owner@example.test', 'staff');
+  const member = await login('coordinator@example.test', 'staff');
+  const email = 'coordinator@example.test';
+  const classScope = { programmeId:'BESL', courseCode:'SESC 3 03' };
+  process.env.WIL_ACCOUNT_ADMIN_EMAIL = 'owner@example.test';
+  try {
+    const save = (ctx, staffId, role, classes = []) =>
+      service.dispatch('saveStaff', [{}, staffId, 'Demo Staff', role, 'eta CPT', email, classes], ctx);
+    await save(owner.ctx, 'demo-coordinator', 'owner');
+    const managerCtx = await service.context(member.result.__session);
+    assert.equal(managerCtx.who.staff.role, 'owner');
+    await assert.rejects(save(managerCtx, 'demo-lecturer', 'coordinator'), /not_allowed/);
+    await assert.rejects(service.dispatch('issueTemporaryPassword', ['student@example.test'], managerCtx), /not_allowed/);
+    await assert.rejects(save(owner.ctx, 'demo-owner', 'coordinator'), /manager_locked/);
+    const saved = await save(owner.ctx, 'demo-coordinator', 'lecturer', [classScope]);
+    assert.deepEqual(saved['staff/demo-coordinator'].classes, [{ ...classScope, year:3 }]);
+    const lecturerCtx = await service.context(member.result.__session);
+    assert.equal(lecturerCtx.who.staff.role, 'lecturer');
+    assert.equal(lecturerCtx.who.account.email, email);
+  } finally {
+    await db.put([{ path:'staff/demo-coordinator', data:member.ctx.all['staff/demo-coordinator'] }]);
+    delete process.env.WIL_ACCOUNT_ADMIN_EMAIL;
+  }
+});
+
+test('lecturers can enrol students and publish activities only for an assigned class', async () => {
+  const { ctx:owner } = await login('owner@example.test', 'staff');
+  const lecturer = await login('lecturer@example.test', 'staff');
+  const member = lecturer.ctx.all['staff/demo-lecturer'];
+  const scope = { programmeId:'BESL', courseCode:'SESC 3 03' };
+  const classStudent = 'new-class-student@example.test';
+  process.env.WIL_ACCOUNT_ADMIN_EMAIL = 'owner@example.test';
+  try {
+    await service.dispatch('saveStaff', [{}, 'demo-lecturer', member.name, 'lecturer', member.campus, member.email, [scope]], owner);
+    const ctx = await service.context(lecturer.result.__session);
+    const enrol = (rows, courseCode = scope.courseCode) =>
+      service.dispatch('bulkStudents', [{}, scope.programmeId, rows, { courseCode }], ctx);
+    await assert.rejects(enrol([{ studentNo:'OUT', email:'out@example.test' }], 'OTHER-COURSE'), /bad_class/);
+    const first = await enrol([{ studentNo:'CLASS-0001', email:classStudent }]);
+    assert.deepEqual(first._result, { added:1, updated:0, unchanged:0, skipped:0 });
+    const batch = await enrol([
+      { studentNo:'CLASS-0001', email:classStudent },
+      { studentNo:'CLASS-0002', email:'second-in-class@example.test' },
+      { studentNo:'DEMO002', email:'other.student@example.test' },
+      { studentNo:'DEMO001', email:'changed-contact@example.test' }
+    ]);
+    assert.deepEqual(batch._result, { added:1, updated:0, unchanged:1, skipped:2 });
+    assert.equal(batch['students/demo-other-campus'], undefined);
+    const [, student] = Object.entries(batch).find(([path, value]) => path.startsWith('students/') && value.studentNo === 'CLASS-0001');
+    assert.deepEqual(student.courses, [scope.courseCode]);
+    assert.equal(student.email, undefined);
+    const activity = { ...scope, title:'Class placement activity', description:'Shadow the demo supervisor and record what you learnt.', location:'campus' };
+    const activityView = await service.dispatch('save', [{}, 'activities', '', activity], ctx);
+    const [path, published] = Object.entries(activityView).find(([key, value]) => key.startsWith('activities/') && value.title === activity.title);
+    assert.equal(published.campus, 'eta CPT');
+    assert.equal(published.classYear, 3);
+    await service.dispatch('save', [{}, 'activities', path.slice(11), { title:'Updated class placement activity' }], ctx);
+    const other = await service.context((await db.createSession('demo-other-account')).token);
+    assert.equal(service.view(other.all, other.who)[path], undefined);
+    const younger = { ...other.all, 'students/demo-other-campus':{ ...other.all['students/demo-other-campus'], campus:'eta CPT', year:2 } };
+    assert.equal(service.view(younger, other.who)[path], undefined);
+    const studentContext = await service.context((await service.dispatch('signIn', ['student@example.test', 'DemoPass123!'], await service.context(''))).__session);
+    assert.equal(service.view(studentContext.all, studentContext.who)[path].title, 'Updated class placement activity');
+    assert.ok((await service.dispatch('issueTemporaryPassword', [classStudent], owner)).expiresAt);
+    await assert.rejects(service.dispatch('issueTemporaryPassword', [classStudent], ctx), /not_allowed/);
+    await service.dispatch('saveStaff', [{}, 'demo-lecturer', member.name, 'lecturer', member.campus, member.email, []], owner);
+    await assert.rejects(enrol([{ studentNo:'CLASS-0003', email:'third-in-class@example.test' }]), /bad_class/);
+    const refreshed = await service.context(lecturer.result.__session);
+    assert.equal(service.view(refreshed.all, refreshed.who)[path], undefined);
+  } finally {
+    await db.put([{ path:'staff/demo-lecturer', data:member }]);
+    delete process.env.WIL_ACCOUNT_ADMIN_EMAIL;
+  }
+});
+
 test.after(async () => { await db.getPool().end(); });
 
