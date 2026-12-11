@@ -28,6 +28,8 @@ test('campus coordinator cannot see a student from another campus', async () => 
   const { ctx } = await login('coordinator@example.test','staff');
   const data = await service.dispatch('getData',[{}],ctx);
   assert.ok(data['students/demo-student']);
+  assert.equal(data['students/demo-student'].campus, 'eta CPT');
+  assert.equal(data._me.staff.campus, 'eta CPT');
   assert.equal(data['students/demo-other-campus'], undefined);
 });
 
@@ -56,6 +58,24 @@ test('coordinator receives anonymous evaluation results', async () => {
   assert.ok(evaluation);
   assert.doesNotMatch(evaluation[0], /demo-student/);
   assert.equal(Object.prototype.hasOwnProperty.call(evaluation[1],'studentId'),false);
+});
+
+test('bulk approval only accepts pending campus entries for staff with approval permission', async () => {
+  const coordinator = await login('coordinator@example.test','staff');
+  const lecturer = await login('lecturer@example.test','staff');
+  const otherCampus = (await db.readAll())['students/demo-other-campus'];
+  assert.equal(otherCampus.campus,'eta Johannesburg');
+  const entry = (await db.readAll())['logs/demo-log-pending'];
+  await db.put([
+    { path:'logs/bulk-own', data:{ ...entry, own:true } },
+    { path:'logs/bulk-other', data:{ ...entry, studentId:'demo-other-campus' } }
+  ]);
+  await assert.rejects(service.dispatch('approvePendingLog',[{},'demo-log-pending'],lecturer.ctx), /not_allowed/);
+  await assert.rejects(service.dispatch('approvePendingLog',[{},'bulk-other'],coordinator.ctx), /not_allowed/);
+  await assert.rejects(service.dispatch('approvePendingLog',[{},'bulk-own'],coordinator.ctx), /not_pending/);
+  await service.dispatch('approvePendingLog',[{},'demo-log-pending'],coordinator.ctx);
+  await assert.rejects(service.dispatch('approvePendingLog',[{},'demo-log-pending'],coordinator.ctx), /not_pending/);
+  assert.equal((await db.readAll())['logs/demo-log-pending'].status,'approved');
 });
 
 test('student numbers replace stored names for students and staff, and imports discard name columns', async () => {

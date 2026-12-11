@@ -73,6 +73,11 @@ async function run(btn, msgEl, fn, okText) {
 let D = {}, staffToken = '', token = '', myEmail = '', staff = null, curStudent = '', tab = 'me', editLog = '', editAct = '', editStu = '', editPar = '', rateAct = '';
 try { staffToken = sessionStorage.getItem('wilStaffToken') || ''; token = sessionStorage.getItem('wilTok') || ''; myEmail = sessionStorage.getItem('wilEmail') || ''; } catch (e) {}
 const A = () => ({ staffToken, token });
+const upgradeActions = {
+  approvePending: logId => API('approvePendingLog', A(), logId),
+  refresh,
+  isEditing: () => !!editLog
+};
 const list = kind => Object.keys(D).filter(k => k.startsWith(kind + '/')).map(k => Object.assign({ id: k.slice(kind.length + 1) }, D[k]));
 const get = (kind, id) => D[kind + '/' + id] ? Object.assign({ id }, D[kind + '/' + id]) : null;
 const S = () => D['settings/main'] || { campuses: [], wilTypes: [] };
@@ -90,7 +95,7 @@ function afterData() {
   const me = D._me || {};
   staff = me.staff || null;
   if (staffToken && !staff) { staffToken = ''; try { sessionStorage.removeItem('wilStaffToken'); } catch (e) {} }
-  if (token && !me.email) setToken('', '');
+  if (token && !me.email) { clearStudentForm(); setToken('', ''); }
   const mine = me.students || [];
   if (!mine.includes(curStudent)) curStudent = mine[0] || '';
   renderAll();
@@ -164,7 +169,8 @@ function renderRole() {
   const r = $('role');
   if (staff) { r.className = 'role staff'; r.textContent = `Staff view: ${staff.name} (${staff.role === 'owner' ? 'WIL manager · all campuses' : staff.role + (staff.campus ? ' · ' + staff.campus : '')})` + (staff.role === 'lecturer' ? '. You can view, comment and rate within your campus.' : '. You can manage activities, students, approvals and reporting within your access.'); }
   else if (myEmail) { r.className = 'role'; r.textContent = 'Logged in as ' + myEmail + '. Log your WIL activities below.'; }
-  else { r.className = 'role'; r.textContent = 'Create your account with the email already added by your WIL manager or coordinator, verify it by email, then sign in with your own password.'; }
+  else { r.className = 'role'; r.textContent = 'Staff use “Sign in to staff tools” above the student section. Students create an account or sign in under “My WIL”.'; }
+  $('preview-demo').classList.toggle('hidden', !D._previewDemo);
   $('staff-email-wrap').classList.toggle('hidden', !!staff); $('staff-password-wrap').classList.toggle('hidden', !!staff); $('staff-go').classList.toggle('hidden', !!staff); $('staff-out').classList.toggle('hidden', !staff);
   $('demo-bar').classList.toggle('hidden', !demoStaffToken()); if (demoStaffToken()) $('staffbar').classList.add('hidden'); else $('staffbar').classList.remove('hidden');
 }
@@ -177,6 +183,7 @@ function renderAll() {
   try { renderActs(); } catch (e) { console.error(e); }
   if (isStaff()) { [renderDash, renderRev, renderStu, renderPar, renderRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
   if (isCoord()) { [renderSet, renderEvalRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
+  window.wilUpgrade?.update(D, upgradeActions);
 }
 // ================= STUDENT =================
 function renderMe() {
@@ -344,6 +351,10 @@ $('w-place').addEventListener('change', () => { const p = get('partners', $('w-p
 $('w-refl').addEventListener('input', () => { const n = ($('w-refl').value.match(/\S+/g) || []).length; $('w-words').textContent = n + (n === 1 ? ' word' : ' words'); });
 function calcTotal() { const t = (Number($('w-sess').value) || 0) * (Number($('w-each').value) || 0); $('w-total').textContent = fmtH(t); }
 function resetLogForm() { editLog = ''; $('w-title').textContent = 'Log a WIL activity'; $('w-save').textContent = 'Submit for approval'; $('w-cancel').classList.add('hidden'); $('w-refl').value = ''; $('w-each').value = ''; $('w-sess').value = '1'; $('w-date').value = ''; setRate($('w-rate'), $('w-rnote'), null); calcTotal(); $('w-refl').dispatchEvent(new Event('input')); }
+function clearStudentForm() {
+  resetLogForm();
+  ['w-mname', 'w-mphone', 'w-memail', 'w-otitle', 'w-place'].forEach(id => { $(id).value = ''; });
+}
 function startEditLog(l) {
   editLog = l.id; tab = 'me';
   const a = get('activities', l.activityId);
@@ -409,8 +420,20 @@ $('l-go').addEventListener('click', ev => run(ev.currentTarget, $('l-msg'), asyn
 }, r => r.staff ? 'Staff account signed in.' : 'Logged in.'));
 $('l-forgot').addEventListener('click', ev => { if (!$('l-email').value.trim()) { $('l-email').focus(); return setMsg($('l-msg'), 'Type your email first.', 'err'); } run(ev.currentTarget, $('l-msg'), async () => { await API('requestPasswordReset', $('l-email').value); }, 'If an account exists for this email, a secure reset link is on its way. Check your spam folder too.'); });
 $('rs-go').addEventListener('click', ev => run(ev.currentTarget, $('l-msg'), async () => { const r = await API('confirmPasswordReset', $('rs-code').value, $('rs-password').value); $('rs-password').value = ''; $('rs-box').classList.add('hidden'); try { history.replaceState({}, '', location.pathname); } catch (x) {} return r; }, r => 'Password updated for ' + r.email + '. You can now sign in.'));
-$('me-out').addEventListener('click', async () => { try { await API('signOut', token); } catch (e) {} setToken('', ''); curStudent = ''; await refresh(); });
-$('me-pick').addEventListener('change', () => { curStudent = $('me-pick').value; renderMe(); });
+$('me-out').addEventListener('click', async () => {
+  window.wilUpgrade?.clearDrafts();
+  clearStudentForm();
+  try { await API('signOut', token); } catch (e) {}
+  setToken('', '');
+  curStudent = '';
+  await refresh();
+});
+$('me-pick').addEventListener('change', () => {
+  clearStudentForm();
+  curStudent = $('me-pick').value;
+  renderMe();
+  window.wilUpgrade?.update(D, upgradeActions);
+});
 $('w-course').addEventListener('change', () => fillActsForStudent(get('students', curStudent)));
 $('w-act').addEventListener('change', showActInfo);
 ['w-sess', 'w-each'].forEach(id => $(id).addEventListener('input', calcTotal));
@@ -433,7 +456,11 @@ $('w-save').addEventListener('click', ev => {
   if (wp && !$('w-mphone').value.trim() && !$('w-memail').value.trim()) return setMsg($('w-msg'), 'Give a phone number or email for your mentor / supervisor, so your hours can be verified.', 'err');
   if ($('w-act').value === '_own' && !wp) return setMsg($('w-msg'), ERR.own_place, 'err');
   const d = { studentId: s.id, activityId: $('w-act').value, courseCode: $('w-course').value, ownTitle: $('w-otitle').value, ownType: $('w-otype').value, date: $('w-date').value, sessions: $('w-sess').value, hoursEach: $('w-each').value, location: wp ? 'workplace' : 'campus', partnerId: wp ? $('w-place').value : '', mentorName: wp ? $('w-mname').value : '', mentorPhone: wp ? $('w-mphone').value : '', mentorEmail: wp ? $('w-memail').value : '', reflection: $('w-refl').value, studentRating: readRate($('w-rate'), $('w-rnote')) };
-  run(ev.currentTarget, $('w-msg'), async () => { apply(await API('saveLog', A(), editLog, d)); resetLogForm(); }, 'Submitted. Your coordinator will approve the hours.');
+  run(ev.currentTarget, $('w-msg'), async () => {
+    apply(await API('saveLog', A(), editLog, d));
+    if (!editLog) window.wilUpgrade?.submitted(s.id);
+    resetLogForm();
+  }, 'Submitted. Your coordinator will approve the hours.');
 });
 // ================= ACTIVITIES =================
 function syncAfLoc() { const wp = $('af-loc').value === 'workplace'; document.querySelectorAll('.af-wp').forEach(e => e.classList.toggle('hidden', !wp)); }

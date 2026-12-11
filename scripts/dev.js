@@ -28,7 +28,7 @@ const server = http.createServer(async (req,res) => {
     req.body = body;
     return rpc(req,res);
   }
-  const file = req.url === '/legacy-app.js' ? 'legacy-app.js' : req.url === '/' ? 'index.html' : '';
+  const file = ({ '/legacy-app.js':'legacy-app.js', '/wil-upgrade.js':'wil-upgrade.js', '/':'index.html' })[req.url];
   if (!file) { res.statusCode=404; return res.end('Not found'); }
   res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8');
   fs.createReadStream(path.join(root,file)).pipe(res);
