@@ -259,6 +259,7 @@ function renderBulk() {
   const card = cardFor('up-bulk'); card.classList.add('up-bulk');
   const rows = pendingRows(), shown = rows.slice(0, 150);
   const msg = h('p', { class: bulkFeedback?.className || 'msg', text:bulkFeedback?.text, role:'status', 'aria-live':'polite' });
+  const confirmation = h('div', { class:'role hidden', role:'group', 'aria-label':'Confirm bulk approval' });
   const boxes = [];
   const sel = () => boxes.filter(b => b.checked);
   const sumBtn = h('button', { type: 'button', class: 'small ok', text: 'Approve selected', disabled: true });
@@ -275,12 +276,30 @@ function renderBulk() {
   const pg = h('select', { 'aria-label': 'Filter by programme', onchange: e => { bulkProg = e.target.value; renderBulk(); } }, h('option', { value: '', text: 'All programmes' }), ...list('programmes').filter(p => !p.archived).sort((a, b) => (a.order || 99) - (b.order || 99)).map(p => h('option', { value: p.id, text: p.name, selected: p.id === bulkProg ? true : null })));
   const selStd = h('button', { type: 'button', class: 'small', text: 'Select all shown standard entries', onclick: () => { boxes.forEach(b => { b.checked = true; }); upd(); } });
   const none = h('button', { type: 'button', class: 'small', text: 'Clear', onclick: () => { boxes.forEach(b => { b.checked = false; }); upd(); } });
-  sumBtn.addEventListener('click', async () => {
+  sumBtn.addEventListener('click', () => {
     const chosen = sel(); if (!chosen.length) return;
     const hrs = chosen.reduce((t, b) => t + Number(b.dataset.h || 0), 0);
-    if (!window.confirm(`Approve ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'} (${fmtH(hrs)} hours)? This counts the hours towards each student's total.`)) return;
+    const controls = [...boxes, q, pg, selStd, none, sumBtn];
+    for (const control of controls) control.disabled = true;
+    const accept = h('button', { type:'button', class:'small ok', text:'Confirm approval', onclick:() => {
+      confirmation.classList.add('hidden');
+      approveSelected(chosen);
+    } });
+    const cancel = h('button', { type:'button', class:'small', text:'Cancel', onclick:() => {
+      confirmation.classList.add('hidden');
+      for (const control of controls) control.disabled = false;
+      upd();
+      sumBtn.focus();
+    } });
+    confirmation.replaceChildren(
+      h('p', { text:`Approve ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'}? This adds ${fmtH(hrs)} hours to the selected students’ totals.` }),
+      h('div', { class:'actions' }, accept, cancel)
+    );
+    confirmation.classList.remove('hidden');
+    cancel.focus();
+  });
+  async function approveSelected(chosen) {
     bulkRunning = true;
-    for (const control of [...boxes, q, pg, selStd, none, sumBtn]) control.disabled = true;
     let approved = 0, failed = 0;
     try {
       for (const b of chosen) {
@@ -296,11 +315,12 @@ function renderBulk() {
       renderBulk();
       $('up-bulk')?.querySelector('summary')?.focus();
     }
-  });
+  }
   const det = h('details', { open: bulkOpen ? true : null, ontoggle: e => { bulkOpen = e.target.open; } },
     h('summary', { text: `Bulk approve (${rows.length} waiting)`, style: 'font-weight:700;cursor:pointer' }),
     h('p', { class: 'muted', text: 'Read the reflections and select the entries you want to approve. Review student-arranged activities and rejections individually.' }),
     h('div', { class: 'actions', style: 'margin:8px 0;flex-wrap:wrap' }, q, pg, selStd, none, sumBtn),
+    confirmation,
     h('div', { class: 'scroll' }, h('table', { 'data-up-skip': '1' }, h('thead', null, h('tr', null, h('th', { text: '' }), h('th', { text: 'Student' }), h('th', { text: 'Activity' }), h('th', { text: 'Hours' }), h('th', { text: 'Date' }), h('th', { text: 'Waiting' }))), tbody)),
     rows.length > 150 ? h('p', { class: 'muted', text: 'First 150 shown. Use the filters to narrow the list.' }) : null, msg);
   card.replaceChildren(det);
