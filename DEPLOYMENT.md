@@ -48,7 +48,7 @@ Apply the values to Production, Preview and Development as appropriate. Use a di
 2. Open `https://YOUR-ADDRESS.vercel.app/api/health`.
 3. Confirm it shows `"ok": true` and `"database": "connected"`.
 4. Open the main address and sign in with each fictional account listed in `README.md`.
-5. Check that the Cape Town coordinator cannot see the Johannesburg demo student.
+5. Check that the Cape Town (eta CPT) coordinator cannot see the Johannesburg (eta JHB) demo student.
 6. Submit a student WIL entry, approve it as coordinator, and confirm the student sees the approval.
 7. Submit an evaluation and confirm the coordinator result contains no student name or number.
 

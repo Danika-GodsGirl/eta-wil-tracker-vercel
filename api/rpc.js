@@ -40,23 +40,32 @@ module.exports = async function handler(req, res) {
     const ctx = await service.context(jar[SESSION_COOKIE]);
     const result = await service.dispatch(body.method, body.args, ctx);
     const setCookies = [];
-    if (result && result.__backupStaff && jar[SESSION_COOKIE]) setCookies.push(cookie(BACKUP_COOKIE, jar[SESSION_COOKIE], 21600));
-    if (result && result.__session) setCookies.push(cookie(SESSION_COOKIE, result.__session, 21600));
+    const maxAge = Number(result && result.__maxAge) || 12 * 3600;
+    if (result && result.__backupStaff && jar[SESSION_COOKIE]) setCookies.push(cookie(BACKUP_COOKIE, jar[SESSION_COOKIE], maxAge));
+    if (result && result.__session) {
+      // Signing in replaces whoever was signed in before on this browser.
+      if (!result.__backupStaff) {
+        if (jar[SESSION_COOKIE]) await db.deleteSession(jar[SESSION_COOKIE]);
+        if (jar[BACKUP_COOKIE]) { await db.deleteSession(jar[BACKUP_COOKIE]); setCookies.push(cookie(BACKUP_COOKIE, '', 0)); }
+      }
+      setCookies.push(cookie(SESSION_COOKIE, result.__session, maxAge));
+    }
     if (result && result.__signOut) {
       await db.deleteSession(jar[SESSION_COOKIE]);
       const backup = jar[BACKUP_COOKIE];
-      if (backup && await db.sessionAccount(backup)) setCookies.push(cookie(SESSION_COOKIE, backup, 21600));
+      // Leaving the student demo returns to the staff session it was started from.
+      if (backup && await db.sessionAccount(backup)) setCookies.push(cookie(SESSION_COOKIE, backup, 12 * 3600));
       else setCookies.push(cookie(SESSION_COOKIE, '', 0));
       setCookies.push(cookie(BACKUP_COOKIE, '', 0));
     }
     if (setCookies.length) res.setHeader('Set-Cookie', setCookies);
     if (result && typeof result === 'object') {
-      delete result.__session; delete result.__backupStaff; delete result.__signOut;
+      delete result.__session; delete result.__backupStaff; delete result.__signOut; delete result.__maxAge;
     }
     return res.status(200).json({ result });
   } catch (error) {
     const message = String(error && error.message || error);
-    const known = /^(bad_|not_|no_|wrong_|too_|account_|email_|expired_|locked$|wait$|empty$|busy$|manager_|database_|unknown_|request_|contact_|own_|eval_)/.test(message);
+    const known = /^(bad_|not_|no_|wrong_|too_|account_|email_|expired_|locked$|wait$|empty$|busy$|manager_|database_|unknown_|request_|contact_|own_|eval_|missing_)/.test(message);
     if (!known) console.error(error);
     const status = message === 'database_not_configured' ? 503 : /not_allowed|not_signed_in/.test(message) ? 403 : 400;
     return res.status(status).json({ error: known ? message : 'server_error' });

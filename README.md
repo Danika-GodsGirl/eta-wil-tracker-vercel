@@ -4,9 +4,19 @@ This is a separate Vercel-compatible reconstruction of the uploaded eta WIL Goog
 
 The original Google Apps Script project is not connected to, edited or replaced by this package.
 
+## Signing in
+
+Everyone uses one sign-in page: students, lecturers, campus coordinators and WIL managers.
+
+1. **Create an account.** A coordinator or manager first adds your email (students on the student list, staff under *Set-up → Staff accounts*). Choose **Create an account**, use that email, pick a password (10+ characters with a letter and a number) and open the confirmation link we email you.
+2. **Sign in** with your email and password. Tick **Keep me signed in** on your own device to stay signed in for 30 days; otherwise you are signed out after 12 hours.
+3. **Forgot your password?** Choose **Forgot password?** and open the emailed link. A reset also confirms your email and signs you out on every other device.
+
+After five wrong passwords the account waits 15 minutes. Sign-in messages never reveal whether an email has an account.
+
 ## What is included
 
-- The complete WIL interface and eta colour branding.
+- The complete WIL interface in the same design as the eta Research Ethics Tracker: one sign-in page, a top bar with the sections you can use, and light and dark themes.
 - Student accounts, WIL logs, reflections, ratings and course/lecturer evaluations.
 - Manager, campus coordinator and lecturer/reviewer roles.
 - Campus-restricted student, activity, approval and partner views.
@@ -31,8 +41,8 @@ Demo accounts all use the password `DemoPass123!`:
 | View | Email |
 |---|---|
 | WIL manager | `owner@example.test` |
-| Cape Town coordinator | `coordinator@example.test` |
-| Cape Town lecturer | `lecturer@example.test` |
+| Cape Town (eta CPT) coordinator | `coordinator@example.test` |
+| Cape Town (eta CPT) lecturer | `lecturer@example.test` |
 | Student | `student@example.test` |
 
 These are fictional credentials, not secrets, and must not be retained for a real launch.
