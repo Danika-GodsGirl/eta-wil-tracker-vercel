@@ -619,9 +619,28 @@ $('af-partner').addEventListener('change', () => { const p = get('partners', $('
 const logAct = l => l.own ? { title: l.ownTitle, wilType: l.ownType, courseCode: l.courseCode, own: true } : (get('activities', l.activityId) || {});
 const locText = x => x.location === 'campus' ? 'On campus' : (x.location === 'workplace' || x.partnerId ? 'At a workplace' : '');
 const mentorText = x => [x.mentorName, x.mentorPhone, x.mentorEmail].filter(Boolean).join(' · ');
+const noActivityClass = 'Your lecturer account has no classes assigned. Ask your WIL administrator to assign your campus, programme and course. After they save it, click New WIL activity again.';
+const canCreateActivity = () => isCoord() || isLecturer() && myClasses().length > 0;
+function activityProgrammes(placeholder) {
+  return progOpts(placeholder).filter(option => !option.value || !isLecturer() ||
+    myClasses().some(scope => scope.programmeId === option.value));
+}
+function activityCourses(programmeId, placeholder) {
+  const courses = isLecturer() ? myClasses().filter(scope => scope.programmeId === programmeId).map(scope => scope.courseCode) : undefined;
+  return courseOpts(programmeId, placeholder, undefined, courses);
+}
 function renderActs() {
-  fill($('a-prog'), progOpts('All programmes')); fill($('a-course'), courseOpts($('a-prog').value, 'All courses')); fill($('a-campus'), campusOpts('All campuses')); fill($('a-type'), listOpts('wilTypes', 'All WIL types'));
-  $('a-new').classList.toggle('hidden', !isCoord() && !myClasses().length);
+  const lecturer = isLecturer(), unassigned = lecturer && !myClasses().length;
+  fill($('a-prog'), activityProgrammes(lecturer ? 'All assigned programmes' : 'All programmes'));
+  fill($('a-course'), activityCourses($('a-prog').value, 'All courses'));
+  fill($('a-campus'), lecturer ? [staff.campus || 'Campus not assigned'] : campusOpts('All campuses'));
+  $('a-campus').disabled = lecturer;
+  fill($('a-type'), listOpts('wilTypes', 'All WIL types'));
+  $('a-new').classList.toggle('hidden', !isCoord() && !lecturer);
+  $('a-class-note').textContent = unassigned ? noActivityClass : '';
+  $('a-class-note').classList.toggle('hidden', !unassigned);
+  $('a-filters').classList.toggle('hidden', unassigned);
+  if (unassigned) $('a-form').classList.add('hidden');
   const P = $('a-prog').value, C = $('a-course').value, Cm = $('a-campus').value, T = $('a-type').value;
   const rates = list('arate');
   let acts = list('activities').filter(a => !a.archived && (!P || a.programmeId === P) && (!C || a.courseCode === C) && (!Cm || !a.campus || a.campus === Cm) && (!T || a.wilType === T));
@@ -648,24 +667,25 @@ function renderActs() {
       h('td', { class: 'num staffcol' + (isStaff() ? '' : ' hidden'), text: fmtH(ap) }),
       h('td', { class: 'staffcol' + (isStaff() ? '' : ' hidden') }, h('div', { class: 'kind', text: 'Students: ' + (sm == null ? '—' : f2(sm)) }), h('div', { class: 'kind', text: 'Staff: ' + (tm == null ? '—' : f2(tm)) })),
       actions);
-  }) : [h('tr', null, h('td', { colspan: 11, class: 'muted', text: 'No WIL activities match.' + (isCoord() ? ' Click “New WIL activity” to add one.' : '') }))]));
+  }) : [h('tr', null, h('td', { colspan: 11, class: 'muted', text: 'No WIL activities match.' + (canCreateActivity() ? ' Click “New WIL activity” to add one.' : '') }))]));
   $('a-count').textContent = acts.length + ' activit' + (acts.length === 1 ? 'y' : 'ies') + ' shown.';
 }
 ['a-prog', 'a-course', 'a-campus', 'a-type'].forEach(id => $(id).addEventListener('change', () => { if (id === 'a-prog') $('a-course').value = ''; renderActs(); }));
-function activityCourseOptions() {
+function fillActivityCourse(preferred = '') {
   const programme = $('af-prog').value;
-  const courses = isLecturer() ? myClasses().filter(scope => scope.programmeId === programme).map(scope => scope.courseCode) : undefined;
-  return courseOpts(programme, 'Choose the course', undefined, courses);
+  fill($('af-course'), activityCourses(programme, 'Choose the course'), false);
+  const options = [...$('af-course').options].filter(option => option.value);
+  if (options.some(option => option.value === preferred)) $('af-course').value = preferred;
+  else if (isLecturer() && options.length === 1) $('af-course').value = options[0].value;
 }
 function openActForm(a) {
   editAct = a ? a.id : '';
   $('a-form').classList.remove('hidden'); $('af-title').textContent = a ? 'Change WIL activity' : 'New WIL activity'; $('af-del').classList.toggle('hidden', !a || !isCoord());
-  const options = progOpts().filter(option => !isLecturer() || myClasses().some(scope => scope.programmeId === option.value));
+  const options = activityProgrammes();
   fill($('af-prog'), options, false);
   const preferred = a?.programmeId || $('a-prog').value;
   if (options.some(option => option.value === preferred)) $('af-prog').value = preferred;
-  fill($('af-course'), activityCourseOptions(), false);
-  $('af-course').value = a?.courseCode || (isLecturer() ? myClasses().find(scope => scope.programmeId === $('af-prog').value)?.courseCode || '' : $('a-course').value);
+  fillActivityCourse(a?.courseCode || $('a-course').value);
   $('af-prog').disabled = $('af-course').disabled = !!a?.classYear;
   $('af-campus').disabled = !isOwner() || !!a?.classYear;
   $('af-lead').disabled = isLecturer();
@@ -679,8 +699,16 @@ function openActForm(a) {
   set('af-lo', v.learningOutcome); set('af-desc', v.description); set('af-notes', v.notes);
   setMsg($('af-msg'), ''); $('a-form').scrollIntoView({ behavior: 'smooth' });
 }
-$('a-new').addEventListener('click', () => openActForm(null));
-$('af-prog').addEventListener('change', () => fill($('af-course'), activityCourseOptions(), false));
+$('a-new').addEventListener('click', ev => {
+  if (isCoord()) return openActForm(null);
+  run(ev.currentTarget, null, async () => {
+    await refresh();
+    if (tab !== 'acts' || !isStaff()) return;
+    if (canCreateActivity()) openActForm(null);
+    else toast('Ask your WIL administrator to assign your class.');
+  }).catch(() => {});
+});
+$('af-prog').addEventListener('change', () => fillActivityCourse());
 $('af-cancel').addEventListener('click', () => $('a-form').classList.add('hidden'));
 function submitActivity(ev) {
   const d = { programmeId: $('af-prog').value, courseCode: $('af-course').value, title: $('af-titlei').value.trim(), wilType: $('af-type').value, campus: $('af-campus').value, period: $('af-period').value, frequency: $('af-freq').value, deliveryMode: $('af-mode').value, staffLead: $('af-lead').value, location: $('af-loc').value, partnerId: $('af-loc').value === 'campus' ? '' : $('af-partner').value, mentorName: $('af-loc').value === 'workplace' ? $('af-mname').value : '', mentorPhone: $('af-loc').value === 'workplace' ? $('af-mphone').value : '', mentorEmail: $('af-loc').value === 'workplace' ? $('af-memail').value : '', venue: $('af-venue').value, plannedHours: $('af-hours').value === '' ? '' : Number($('af-hours').value), plannedStudents: $('af-n').value === '' ? '' : Number($('af-n').value), status: $('af-status').value, risk: $('af-risk').value, learningOutcome: $('af-lo').value, description: $('af-desc').value, notes: $('af-notes').value };
