@@ -395,6 +395,12 @@ test('a lecturer can upload resources for their assigned class and enrolled stud
     assert.equal(audience.canUpload, false);
     assert.equal(audience.files[0].canRemove, false);
     assert.deepEqual(await service.dispatch('downloadAttachment', [...args,attachment.id], await service.context(student.rawSession)), file);
+    const binary = { name:'Demo activity picture.png', data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/BoAAAAASUVORK5CYII=' };
+    const uploadedBinary = await service.dispatch('uploadAttachment', [...args,binary], await service.context(lecturer.rawSession));
+    const picture = uploadedBinary.files.find(item => item.name === binary.name);
+    assert.deepEqual(await service.dispatch('downloadAttachment', [...args,picture.id], await service.context(student.rawSession)), binary);
+    const retried = await service.dispatch('uploadAttachment', [...args,binary], await service.context(lecturer.rawSession));
+    assert.equal(retried.files.find(item => item.name === binary.name).id, picture.id);
     await assert.rejects(service.dispatch('uploadAttachment', [...args,file], await service.context(student.rawSession)), /not_allowed/);
     await assert.rejects(service.dispatch('listAttachments', args, await service.context(other.rawSession)), /not_allowed/);
     const shared = await service.dispatch('save', [{},'activities','',{ ...course,title:'All campuses',campus:'' }], owner);

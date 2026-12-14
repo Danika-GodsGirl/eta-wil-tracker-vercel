@@ -60,6 +60,7 @@ Object.assign(ERR, {
   bad_file_size: 'Choose a non-empty file up to 3 MB.',
   bad_file_type: 'Choose a PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), JPG or PNG file.',
   file_read_failed: 'The file could not be read. Choose it again.',
+  bad_file_content: 'The saved file could not be read. Ask the person who uploaded it to attach a fresh copy.',
   too_many_files: 'This record already has 5 files. Remove one before adding another.',
   no_file: 'This file is no longer available.',
   bad_class: 'Choose a course from the assigned classes and check the programme and campus.',
