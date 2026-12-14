@@ -54,6 +54,9 @@ Object.assign(ERR, {
   expired_link: 'This email link has expired. Start registration or password reset again.',
   manager_locked: 'Your administrator account is protected. You can change other staff accounts.',
   bad_campus: 'Choose a campus for the staff member.',
+  bad_programme: 'Choose a programme from the list.',
+  bad_lecturer_rows: 'Upload between 1 and 500 lecturer rows at a time.',
+  add_programme_first: 'Click Add programme before saving the selected programme.',
   bad_file_size: 'Choose a non-empty file up to 3 MB.',
   bad_file_type: 'Choose a PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), JPG or PNG file.',
   too_many_files: 'This record already has 5 files. Remove one before adding another.',
@@ -99,6 +102,7 @@ const S = () => D['settings/main'] || { campuses: [], wilTypes: [] };
 const isStaff = () => !!staff, isCoord = () => !!staff && (staff.role === 'owner' || staff.role === 'coordinator'), isOwner = () => !!staff && staff.role === 'owner';
 const isLecturer = () => staff?.role === 'lecturer';
 const myClasses = () => staff?.classes || [];
+const myProgrammes = () => staff?.programmes || [];
 const classKey = scope => JSON.stringify([scope.programmeId, scope.courseCode]);
 const classLabel = scope => progCode(scope.programmeId) + ' · ' + courseLabel(scope.programmeId, scope.courseCode);
 const canEditActivity = activity => isCoord() || isLecturer() && activity.createdByStaffId === staff.id;
@@ -118,6 +122,8 @@ function afterData() {
     ['u-paste', 'u-file', 'one-no', 'one-email'].forEach(id => $(id).value = '');
     ['u-msg', 'one-msg'].forEach(id => setMsg($(id), ''));
     resetStaffEditor();
+    clearLecturerImport();
+    myClassDraft = null;
     $('a-form').classList.add('hidden');
   }
   staff = me.staff || null;
@@ -196,6 +202,7 @@ const TABS = [
   ['dash', 'Dashboard', isStaff, 'grid'],
   ['rev', 'Approvals', isStaff, 'approve'],
   ['stu', 'Students', isStaff, 'users'],
+  ['classes', 'My classes', isLecturer, 'book'],
   ['acts', 'Activities', isStaff, 'calendar'],
   ['par', 'Partners', isStaff, 'building'],
   ['res', 'Research', isStaff, 'flask'],
@@ -203,7 +210,14 @@ const TABS = [
   ['set', 'Set-up', isCoord, 'sliders']
 ];
 const homeTab = () => isStaff() ? 'dash' : 'me';
-function go(k) { if (k !== 'set') clearTemporaryDisplay(); tab = k; try { history.replaceState(null, '', '#' + k); } catch (e) {} renderAll(); window.scrollTo(0, 0); }
+function go(k) {
+  if (k !== 'set') clearTemporaryDisplay();
+  if (k !== tab) myClassDraft = null;
+  tab = k;
+  try { history.replaceState(null, '', '#' + k); } catch (e) {}
+  renderAll();
+  window.scrollTo(0, 0);
+}
 function renderNav() {
   const visible = TABS.filter(t => t[2]());
   if (!visible.find(t => t[0] === tab)) tab = homeTab();
@@ -238,6 +252,7 @@ function renderAll() {
   try { renderMe(); } catch (e) { console.error(e); }
   try { renderActs(); } catch (e) { console.error(e); }
   if (isStaff()) { [renderRoster, renderDash, renderRev, renderStu, renderPar, renderRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
+  if (isLecturer() && tab === 'classes') renderMyClasses();
   if (isCoord()) { [renderSet, renderEvalRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
 }
 
@@ -637,7 +652,7 @@ function renderActs() {
   $('a-campus').disabled = lecturer;
   fill($('a-type'), listOpts('wilTypes', 'All WIL types'));
   $('a-new').classList.toggle('hidden', !isCoord() && !lecturer);
-  $('a-class-note').textContent = unassigned ? noActivityClass : '';
+  $('a-class-note').textContent = unassigned ? lecturerClassPrompt() : '';
   $('a-class-note').classList.toggle('hidden', !unassigned);
   $('a-filters').classList.toggle('hidden', unassigned);
   if (unassigned) $('a-form').classList.add('hidden');
@@ -705,6 +720,7 @@ $('a-new').addEventListener('click', ev => {
     await refresh();
     if (tab !== 'acts' || !isStaff()) return;
     if (canCreateActivity()) openActForm(null);
+    else if (isLecturer() && myProgrammes().length) go('classes');
     else toast('Ask your WIL administrator to assign your class.');
   }).catch(() => {});
 });
@@ -886,6 +902,52 @@ let PARSED = [];
 const programmeRosterHelp = $('roster-help').textContent;
 const rosterClass = () => myClasses().find(scope => classKey(scope) === $('class-roster').value);
 let staffClasses = [];
+let staffProgrammes = [];
+let myClassDraft = null;
+let staffImportRows = [];
+
+function lecturerClassPrompt() {
+  return myProgrammes().length ? 'Open My classes to select the classes you teach from your assigned programmes.' : noActivityClass;
+}
+
+function renderMyClasses() {
+  const allowed = myProgrammes();
+  const assigned = staff.assignedClasses || [];
+  if (myClassDraft === null) myClassDraft = (staff.selectedClasses || []).slice();
+  $('my-classes-campus').textContent = staff.campus || 'Campus not assigned';
+  $('my-classes-note').textContent = allowed.length
+    ? 'Choose the courses you teach, then save to open those class lists and activities.'
+    : 'Ask your WIL administrator to assign programmes if you need to choose more classes.';
+  $('my-class-picker').classList.toggle('hidden', !allowed.length);
+  $('my-class-save').classList.toggle('hidden', !allowed.length);
+  fill($('my-class-programme'), progOpts('Choose a programme').filter(option => !option.value || allowed.includes(option.value)));
+  fill($('my-class-course'), courseOpts($('my-class-programme').value, 'Choose a course'));
+  const fixed = new Set(assigned.map(classKey));
+  $('my-class-list').replaceChildren(...assigned.map(scope => h('li', null, classLabel(scope), ' ', h('span', { class:'muted', text:'Assigned by administrator' }))),
+    ...myClassDraft.filter(scope => !fixed.has(classKey(scope))).map(scope => h('li', null, classLabel(scope), ' ',
+      h('button', { type:'button', class:'small', text:'Remove', 'aria-label':'Remove ' + classLabel(scope), onclick:() => {
+        myClassDraft = myClassDraft.filter(item => classKey(item) !== classKey(scope));
+        renderMyClasses();
+      } }))));
+}
+
+$('my-class-programme').addEventListener('change', renderMyClasses);
+$('my-class-add').addEventListener('click', () => {
+  const scope = { programmeId:$('my-class-programme').value, courseCode:$('my-class-course').value };
+  if (!scope.programmeId || !scope.courseCode) return setMsg($('my-class-msg'), ERR.bad_class, 'err');
+  if (![...(staff.assignedClasses || []), ...myClassDraft].some(item => classKey(item) === classKey(scope))) myClassDraft.push(scope);
+  $('my-class-course').value = '';
+  setMsg($('my-class-msg'), '');
+  renderMyClasses();
+});
+$('my-class-save').addEventListener('click', event => {
+  run(event.currentTarget, $('my-class-msg'), async () => {
+    if ($('my-class-course').value) throw new Error('add_class_first');
+    const result = await API('saveMyClasses', myClassDraft);
+    myClassDraft = null;
+    apply(result);
+  }, 'Classes saved. You can now open Students or Activities.').catch(() => {});
+});
 
 function renderRoster() {
   const lecturer = isLecturer();
@@ -895,7 +957,7 @@ function renderRoster() {
   $('roster-title').textContent = lecturer ? 'Add students to your class' : 'Students: bulk upload per programme';
   $('one-box').querySelector('summary').textContent = lecturer ? 'Add one student' : 'Add one student (to a programme, and optionally only some of its courses)';
   $('roster-help').textContent = lecturer
-    ? myClasses().length ? 'Choose your class, then upload a list or add one student using their number and email.' : 'Ask your WIL administrator to assign your classes.'
+    ? myClasses().length ? 'Choose your class, then upload a list or add one student using their number and email.' : lecturerClassPrompt()
     : programmeRosterHelp;
   for (const element of card.children) {
     if (['roster-title', 'roster-help'].includes(element.id)) continue;
@@ -930,6 +992,7 @@ $('class-roster').addEventListener('change', () => {
 
 function resetStaffEditor() {
   staffClasses = [];
+  staffProgrammes = [];
   delete $('k-save').dataset.id;
   $('k-name').value = '';
   $('k-email').value = '';
@@ -937,6 +1000,7 @@ function resetStaffEditor() {
   $('k-campus').value = '';
   $('k-class-programme').value = '';
   $('k-class-course').value = '';
+  $('k-programme').value = '';
   setMsg($('k-msg'), '');
   renderStaffEditor();
 }
@@ -948,7 +1012,15 @@ function renderStaffEditor() {
   $('k-cancel').classList.toggle('hidden', !editing);
   $('k-save').textContent = editing ? 'Save role and classes' : 'Save staff account';
   $('k-class-fields').classList.toggle('hidden', !lecturer);
+  $('k-programme-fields').classList.toggle('hidden', !lecturer);
   if (!lecturer) return;
+  fill($('k-programme'), progOpts('Choose a programme'));
+  $('k-programme-list').replaceChildren(...staffProgrammes.map(programme => h('li', null, progName(programme), ' ',
+    h('button', { type:'button', class:'small', text:'Remove', 'aria-label':'Remove ' + progName(programme), onclick:() => {
+      staffProgrammes = staffProgrammes.filter(item => item !== programme);
+      renderStaffEditor();
+    } })
+  )));
   fill($('k-class-programme'), progOpts('Choose a programme'));
   fill($('k-class-course'), courseOpts($('k-class-programme').value, 'Choose a course'));
   $('k-class-list').replaceChildren(...staffClasses.map(scope => h('li', null, classLabel(scope), ' ',
@@ -962,6 +1034,14 @@ function renderStaffEditor() {
 $('k-role').addEventListener('change', renderStaffEditor);
 $('k-class-programme').addEventListener('change', renderStaffEditor);
 $('k-cancel').addEventListener('click', resetStaffEditor);
+$('k-programme-add').addEventListener('click', () => {
+  const programme = $('k-programme').value;
+  if (!programme) return setMsg($('k-msg'), ERR.bad_programme, 'err');
+  if (!staffProgrammes.includes(programme)) staffProgrammes.push(programme);
+  $('k-programme').value = '';
+  setMsg($('k-msg'), '');
+  renderStaffEditor();
+});
 $('k-class-add').addEventListener('click', () => {
   const scope = { programmeId:$('k-class-programme').value, courseCode:$('k-class-course').value };
   if (!scope.programmeId || !scope.courseCode) return setMsg($('k-msg'), ERR.bad_class, 'err');
@@ -973,12 +1053,14 @@ $('k-class-add').addEventListener('click', () => {
 
 function editStaff(member) {
   staffClasses = (member.classes || []).slice();
+  staffProgrammes = (member.programmes || []).slice();
   $('k-name').value = member.name;
   $('k-role').value = member.role === 'manager' ? 'owner' : member.role;
   $('k-campus').value = member.campus || '';
   $('k-email').value = member.email || '';
   $('k-class-programme').value = '';
   $('k-class-course').value = '';
+  $('k-programme').value = '';
   $('k-save').dataset.id = member.id;
   renderStaffEditor();
   setMsg($('k-msg'), 'Editing ' + member.name + '. Choose the role, then save.');
@@ -1005,13 +1087,17 @@ function renderSet() {
   $('accounts-card').classList.toggle('hidden', !D._me?.accountAdmin);
   $('account-access-card').classList.toggle('hidden', !D._me?.accountAdmin);
   if (D._me?.accountAdmin) {
+    fill($('k-import-campus'), campusOpts('Choose a default campus'));
     renderStaffEditor();
     const ks = list('staff').sort((a, b) => a.name.localeCompare(b.name));
     $('k-rows').replaceChildren(...ks.map(member => h('tr', null,
       h('td', { text:member.name }), h('td', { text:member.email || '—' }),
       h('td', { text:ROLE_NAME[member.role] || member.role }),
       h('td', { text:member.role === 'owner' ? 'All campuses' : member.campus || '—' }),
-      h('td', { text:member.role === 'lecturer' ? (member.classes || []).map(classLabel).join(', ') || 'No classes assigned' : '—' }),
+      h('td', { text:member.role === 'lecturer' ? [
+        ...(member.programmes || []).map(progCode),
+        ...[...new Set([...(member.classes || []), ...(member.selectedClasses || [])].map(classLabel))]
+      ].join(', ') || 'No classes assigned' : '—' }),
       h('td', null, member.id === staff.id
         ? h('span', { class:'muted', text:'Administrator' })
         : h('div', { class:'actions' },
@@ -1068,20 +1154,24 @@ $('k-save').addEventListener('click', ev => {
   const id = ev.currentTarget.dataset.id || '';
   run(ev.currentTarget, $('k-msg'), async () => {
     const role = $('k-role').value;
+    if (role === 'lecturer' && $('k-programme').value && !staffProgrammes.includes($('k-programme').value)) throw new Error('add_programme_first');
     if (role === 'lecturer' && $('k-class-course').value && !staffClasses.some(scope =>
       scope.programmeId === $('k-class-programme').value && scope.courseCode === $('k-class-course').value)) {
       throw new Error('add_class_first');
     }
-    apply(await API('saveStaff', A(), id, $('k-name').value, role, $('k-campus').value, $('k-email').value, staffClasses));
+    apply(await API('saveStaff', A(), id, $('k-name').value, role, $('k-campus').value, $('k-email').value, staffClasses, staffProgrammes));
     resetStaffEditor();
-  }, 'Staff role and class access saved.');
+  }, 'Staff role and class access saved.').catch(() => {});
 });
 // bulk upload
-function parseRows(text) {
+function tableRows(text) {
   const lines = String(text || '').replace(/\r/g, '').split('\n').filter(l => l.trim());
   const first = lines[0] || '', delim = first.includes('\t') ? '\t' : (first.split(';').length > first.split(',').length ? ';' : ',');
   const split = l => delim === '\t' ? l.split('\t') : (() => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === delim && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; })();
-  const rows = lines.map(l => split(l).map(x => x.trim()));
+  return lines.map(l => split(l).map(x => x.trim()));
+}
+function parseRows(text) {
+  const rows = tableRows(text);
   const hasHeader = /^student\s*(no\.?|number|#)$/i.test(rows[0]?.[0] || '');
   const header = hasHeader ? rows.shift() : [];
   const legacyColumns = /^(first\s*name|forename)$/i.test(header[1] || '') && /^(last\s*name|surname)$/i.test(header[2] || '');
@@ -1094,6 +1184,94 @@ function parseRows(text) {
     return { studentNo, year, campus: matchCampus(campus), email, courses };
   });
 }
+
+function clearLecturerImport() {
+  staffImportRows = [];
+  $('k-import-campus').value = '';
+  $('k-import-file').value = '';
+  $('k-import-paste').value = '';
+  setMsg($('k-import-msg'), '');
+  $('k-import-issues').replaceChildren();
+}
+
+function lecturerImportRows(rows) {
+  const [header, ...body] = rows;
+  if (!header) throw new Error('no_lecturer_file');
+  const labels = header.map(value => String(value || '').toLowerCase().replace(/[^a-z]/g, ''));
+  const column = names => labels.findIndex(label => names.includes(label));
+  const fields = {
+    firstName:column(['name','firstname','givenname']),
+    surname:column(['surname','lastname','familyname']),
+    email:column(['email','emailaddress','etaemail','etaemailaddress','etacollegeemail']),
+    programmes:column(['programme','programmes','program','programs','programmenames','programmecodes']),
+    campus:column(['campus','region'])
+  };
+  if (Object.entries(fields).some(([key, index]) => key !== 'campus' && index < 0)) throw new Error('bad_lecturer_header');
+  return body.map(row => Object.fromEntries(Object.entries(fields).map(([key, index]) => [key, String(row[index] || '').trim()])));
+}
+
+function previewLecturerImport(rows) {
+  staffImportRows = lecturerImportRows(rows);
+  if (!staffImportRows.length || staffImportRows.length > 500) throw new Error('bad_lecturer_rows');
+  setMsg($('k-import-msg'), staffImportRows.length + ' lecturer rows ready to upload.');
+}
+
+$('k-import-paste').addEventListener('input', event => {
+  $('k-import-file').value = '';
+  staffImportRows = [];
+  $('k-import-issues').replaceChildren();
+  const value = event.currentTarget.value;
+  if (!value.trim()) return setMsg($('k-import-msg'), '');
+  try {
+    previewLecturerImport(tableRows(value));
+  } catch (error) {
+    staffImportRows = [];
+    setMsg($('k-import-msg'), ERR[error.message] || 'Include the header from the lecturer template.', 'err');
+  }
+});
+
+$('k-import-file').addEventListener('change', async () => {
+  const input = $('k-import-file'), file = input.files[0], message = $('k-import-msg');
+  $('k-import-paste').value = '';
+  staffImportRows = [];
+  $('k-import-issues').replaceChildren();
+  if (!file) return setMsg(message, '');
+  setMsg(message, 'Reading file…');
+  try {
+    const rows = /\.xlsx$/i.test(file.name) ? await readXlsx(await file.arrayBuffer()) : tableRows(await file.text());
+    if (input.files[0] !== file) return;
+    previewLecturerImport(rows);
+  } catch (error) {
+    if (input.files[0] !== file) return;
+    staffImportRows = [];
+    setMsg(message, ERR[error.message] || 'The file could not be read. Use the lecturer Excel template or a CSV.', 'err');
+  }
+});
+
+$('k-import-go').addEventListener('click', event => {
+  const message = $('k-import-msg');
+  if (!staffImportRows.length) return setMsg(message, 'Choose a lecturer Excel or CSV file, or paste the rows.', 'err');
+  run(event.currentTarget, message, async () => {
+    const result = apply(await API('bulkLecturers', staffImportRows, $('k-import-campus').value))._result;
+    const skipped = result.issues.length;
+    if (!skipped) clearLecturerImport();
+    $('k-import-issues').replaceChildren(...result.issues.map(issue => h('li', { text:'Row ' + issue.row + ' · ' + issue.reason })));
+    return result;
+  }, result => [result.added + ' added', result.updated + ' updated', result.unchanged + ' already up to date', result.issues.length + ' skipped'].join(', ') + '.').catch(() => {});
+});
+
+$('k-import-template').addEventListener('click', () => {
+  const rows = [['Code', 'Programme'], ...progs().map(programme => [programme.id, programme.name])];
+  const book = XL.workbook([
+    { name:'Lecturers', rows:[['Name','Surname','eta email','Programmes','Campus']], widths:[22,22,38,44,18] },
+    { name:'Programme codes', rows, widths:[16,64] }
+  ]);
+  const link = h('a', { href:URL.createObjectURL(book), download:'eta WIL lecturer upload template.xlsx' });
+  document.body.append(link);
+  link.click();
+  setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 3000);
+});
+
 function matchCourses(pid, cell) {
   const p = get('programmes', pid); if (!p || !String(cell).trim()) return [];
   const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');

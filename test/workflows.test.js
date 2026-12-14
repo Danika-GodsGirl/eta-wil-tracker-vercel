@@ -407,5 +407,87 @@ test('a lecturer can upload resources for their assigned class and enrolled stud
   }
 });
 
+test('a lecturer can choose classes across assigned programmes and sees exact-campus records only', async () => {
+  const owner = (await login('owner@example.test', 'staff')).ctx;
+  const lecturer = (await login('lecturer@example.test', 'staff')).ctx;
+  const initial = lecturer.all['staff/demo-lecturer'];
+  const hcf = { programmeId:'HCF', courseCode:'SESC 1 30' };
+  const diploma = { programmeId:'DSE', courseCode:'SESC 1 16' };
+  const unassigned = { programmeId:'BESL', courseCode:'SESC 3 03' };
+  process.env.WIL_ACCOUNT_ADMIN_EMAIL = 'owner@example.test';
+  const assign = programmes => service.dispatch('saveStaff', [{},'demo-lecturer',initial.name,'lecturer','eta JHB',initial.email,[],programmes], owner);
+  try {
+    await assign(['HCF','DSE']);
+    const ctx = await service.context(lecturer.rawSession);
+    assert.deepEqual(service.view(ctx.all,ctx.who)._me.staff.programmes, ['HCF','DSE']);
+    await assert.rejects(service.dispatch('saveMyClasses', [[unassigned]], ctx), /bad_class/);
+    await assert.rejects(service.dispatch('save', [{},'activities','',{ ...hcf,title:'Before class selection' }], ctx), /bad_class/);
+    const selected = await service.dispatch('saveMyClasses', [[hcf,diploma]], ctx);
+    assert.deepEqual(selected._me.staff.classes, [{...hcf,year:1},{...diploma,year:1}]);
+    await db.put([
+      { path:'students/test-jhb-class', data:{...hcf,studentNo:'JHB-SCOPE',year:1,campus:'eta Johannesburg'} },
+      { path:'students/test-cpt-class', data:{...hcf,studentNo:'CPT-SCOPE',year:1,campus:'eta CPT'} },
+      { path:'activities/test-jhb-class', data:{ ...hcf,campus:'eta Johannesburg',title:'Johannesburg class' } },
+      { path:'activities/test-cpt-class', data:{ ...hcf,campus:'eta CPT',title:'Cape Town class' } },
+      { path:'activities/test-shared-class', data:{ ...hcf,campus:'',title:'Campus not specified' } },
+      { path:'partners/test-shared', data:{ name:'Campus not specified',campus:'' } },
+      { path:'partners/test-jhb', data:{ name:'Johannesburg workplace',campus:'eta JHB' } },
+      { path:'logs/test-jhb-class', data:{ ...hcf,studentId:'test-jhb-class',activityId:'test-jhb-class',campus:'eta JHB' } },
+      { path:'logs/test-transfer-class', data:{ ...hcf,studentId:'test-jhb-class',activityId:'test-cpt-class' } }
+    ]);
+    const fresh = await service.context(lecturer.rawSession);
+    const data = service.view(fresh.all, fresh.who);
+    assert.deepEqual(data['settings/main'].campuses,['eta JHB']);
+    for (const name of ['students/test-jhb-class','activities/test-jhb-class','partners/test-jhb','logs/test-jhb-class']) assert.ok(data[name], name);
+    for (const name of ['students/test-cpt-class','activities/test-cpt-class','activities/test-shared-class','partners/test-shared','logs/test-transfer-class','programmes/BESL','staff/demo-owner']) assert.equal(data[name],undefined,name);
+    assert.equal(data._lecturers.length,0);
+    await assert.rejects(service.dispatch('listAttachments',['activities','test-shared-class'],fresh),/not_allowed/);
+    await assert.rejects(service.dispatch('rateActivity',[{},'test-cpt-class',{ relevance:4 }],fresh),/not_allowed/);
+    await assert.rejects(service.dispatch('commentLog',[{},'test-transfer-class','Outside this campus'],fresh),/not_allowed/);
+    const created = await service.dispatch('save',[{},'activities','',{ ...diploma,campus:'eta CPT',title:'Lecturer diploma task' }],fresh);
+    assert.equal(created['activities/' + created._result.id].campus,'eta JHB');
+    await assign(['HCF']);
+    await assert.rejects(service.dispatch('saveMyClasses', [[diploma]], fresh), /bad_class/);
+    const current = await service.context(lecturer.rawSession);
+    assert.deepEqual(service.view(current.all,current.who)._me.staff.classes,[{...hcf,year:1}]);
+  } finally {
+    await db.put([{ path:'staff/demo-lecturer',data:initial }]);
+    delete process.env.WIL_ACCOUNT_ADMIN_EMAIL;
+  }
+});
+
+test('the administrator can import lecturer programmes in batches without changing another staff role', async () => {
+  const owner = (await login('owner@example.test','staff')).ctx;
+  const lecturer = (await login('lecturer@example.test','staff')).ctx;
+  const domain = process.env.STAFF_EMAIL_DOMAIN;
+  const row = { firstName:'Fictional',surname:'Lecturer',email:'wil-demo-lecturer@etacollege.com',programmes:'Higher Certificate in Fitness | DSE' };
+  process.env.WIL_ACCOUNT_ADMIN_EMAIL = 'owner@example.test';
+  process.env.STAFF_EMAIL_DOMAIN = 'etacollege.com';
+  try {
+    const upload = (rows, campus = 'JHB') => service.dispatch('bulkLecturers', [rows,campus], owner);
+    await assert.rejects(service.dispatch('bulkLecturers', [[row],'eta JHB'], lecturer), /not_allowed/);
+    const imported = await upload([row, {...row}, {...row,email:'outside@example.test'}, {...row,email:'invalid-programme@etacollege.com',programmes:'Unknown programme'}]);
+    assert.equal(imported._result.added,1);
+    assert.equal(imported._result.issues.length,3);
+    const [path, member] = Object.entries(imported).find(([path,value]) => path.startsWith('staff/') && value.email === row.email);
+    assert.equal(member.campus,'eta JHB');
+    assert.equal(member.name,'Fictional Lecturer');
+    assert.deepEqual(member.programmes,['HCF','DSE']);
+    assert.equal((await upload([row]))._result.unchanged,1);
+    assert.equal((await upload([row],'eta CPT'))._result.issues.length,1);
+    const updated = await upload([{...row,programmes:'ACF'}]);
+    assert.equal(updated._result.updated,1);
+    assert.deepEqual(updated[path].programmes,['HCF','DSE','ACF']);
+    assert.ok((await service.dispatch('issueTemporaryPassword',[row.email],await service.context(owner.rawSession))).expiresAt);
+    process.env.STAFF_EMAIL_DOMAIN = '';
+    const conflict = await upload([{...row,email:'coordinator@example.test'}],'eta CPT');
+    assert.equal(conflict._result.issues.length,1);
+    assert.equal(conflict['staff/demo-coordinator'].role,'coordinator');
+  } finally {
+    process.env.STAFF_EMAIL_DOMAIN = domain;
+    delete process.env.WIL_ACCOUNT_ADMIN_EMAIL;
+  }
+});
+
 test.after(async () => { await db.getPool().end(); });
 

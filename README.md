@@ -18,9 +18,10 @@ After five wrong passwords the account waits 15 minutes. Sign-in messages never 
 
 ## Staff roles and classes
 
-1. The WIL administrator opens **Set-up → Staff accounts**, edits the member, selects their role and campus, and saves. For a lecturer, select a programme and course, click **Add class**, and repeat for each assigned course before saving. The administrator's own role is protected.
-2. The lecturer opens **Students → Add students to your class** and selects a class. They can add one student or upload an Excel or CSV list with student numbers and approved email addresses. The tracker uses the selected course's year and the lecturer's campus. Existing student records with conflicting details are skipped.
-3. The lecturer opens **Activities → New WIL activity**, selects an assigned programme and course, and adds the instructions. Students in that class see the activity under **My WIL → My WIL activities**. Coordinators and managers continue to approve WIL hours.
+1. The WIL administrator opens **Set-up → Staff accounts**, edits the member, and selects their role and campus. To let a lecturer choose their classes, use **Assigned programmes → Add programme** for each programme they teach. **Assign specific courses** adds individual courses directly.
+2. Use **Bulk upload lecturers** in **Staff accounts** to import Excel or CSV with **Name**, **Surname**, **eta email**, **Programmes**, and optional **Campus** columns. Separate programmes with `|` and use names or programme codes such as `HCF | DSE`. Pick a default campus for rows without a campus. Re-importing adds programmes to existing lecturers in the same campus.
+3. The lecturer opens **My classes**, selects each course they teach from their assigned programmes, and clicks **Save my classes**. They can then add or upload students in **Students** and create activities in **Activities**. Their access to students, entries, activities and workplaces is limited to their own campus. Student lists and activities are also limited to their classes.
+4. Students see class activities under **My WIL → My WIL activities**. Campus WIL coordinators and WIL managers approve hours.
 
 ## WIL files
 
