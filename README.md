@@ -26,7 +26,7 @@ After five wrong passwords the account waits 15 minutes. Sign-in messages never 
 ## WIL files
 
 - Students choose **Submit and add evidence** when logging hours, or **Evidence files** on an existing entry. They can add and remove evidence while the entry is awaiting approval or has been returned. The student, campus WIL coordinator and WIL managers can download the evidence.
-- Lecturers choose **Save and add files** when posting an activity, or **Activity files** on an existing activity for an assigned class at their campus. Students in that class open **Activity files** under **My WIL activities**.
+- Lecturers select files in **Activity documents** before saving an activity, or use **Activity files** on an existing activity for an assigned class at their campus. Students in that class open **Activity files** under **My WIL activities**.
 - Each entry or activity can have up to five files. The maximum is 3 MB per file. Accepted types are PDF, DOCX, XLSX, PPTX, JPG and PNG. Downloads require a signed-in account with access to the entry or activity.
 
 ## What is included
