@@ -22,6 +22,12 @@ After five wrong passwords the account waits 15 minutes. Sign-in messages never 
 2. The lecturer opens **Students → Add students to your class** and selects a class. They can add one student or upload an Excel or CSV list with student numbers and approved email addresses. The tracker uses the selected course's year and the lecturer's campus. Existing student records with conflicting details are skipped.
 3. The lecturer opens **Activities → New WIL activity**, selects an assigned programme and course, and adds the instructions. Students in that class see the activity under **My WIL → My WIL activities**. Coordinators and managers continue to approve WIL hours.
 
+## WIL files
+
+- Students choose **Submit and add evidence** when logging hours, or **Evidence files** on an existing entry. They can add and remove evidence while the entry is awaiting approval or has been returned. The student, campus WIL coordinator and WIL managers can download the evidence.
+- Lecturers choose **Save and add files** when posting an activity, or **Activity files** on an existing activity for an assigned class at their campus. Students in that class open **Activity files** under **My WIL activities**.
+- Each entry or activity can have up to five files. The maximum is 3 MB per file. Accepted types are PDF, DOCX, XLSX, PPTX, JPG and PNG. Downloads require a signed-in account with access to the entry or activity.
+
 ## What is included
 
 - The complete WIL interface in the same design as the eta Research Ethics Tracker: one sign-in page, a top bar with the sections you can use, and light and dark themes.

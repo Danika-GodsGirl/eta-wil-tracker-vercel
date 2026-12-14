@@ -269,3 +269,21 @@ td.num, th.num { text-align:right; }
 }
 @media print { #top, #demo-bar, .filters, button { display:none !important; } body { background:#fff; } .card, .tile { box-shadow:none; } }
 .card, .entry, .tab { scroll-margin-top:84px; }
+
+#attachments-dialog {
+  width:min(560px, calc(100% - 32px));
+  max-height:calc(100dvh - 32px);
+  margin:auto;
+  color:var(--text);
+  box-shadow:var(--shadow-lg);
+  overflow:auto;
+}
+#attachments-dialog:not([open]) { display:none; }
+#attachments-dialog::backdrop { background:#0b0f17a8; }
+#attachments-dialog h2 { margin:0; }
+#attachments-list { list-style:none; padding:0; margin:0; }
+#attachments-list li { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid var(--line); }
+#attachments-list li span { overflow-wrap:anywhere; }
+#attachments-form { grid-template-columns:minmax(0, 1fr) auto; align-items:end; }
+#attachments-form .wide { margin:0; }
+@media (max-width:450px) { #attachments-form { grid-template-columns:1fr; } }

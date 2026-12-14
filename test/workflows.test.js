@@ -335,5 +335,77 @@ test('lecturers can enrol students and publish activities only for an assigned c
   }
 });
 
+test('students can attach evidence to their WIL entries and campus coordinators can read it', async () => {
+  let own = (await login('student@example.test')).ctx;
+  const coord = (await login('coordinator@example.test', 'staff')).ctx;
+  const lecturer = (await login('lecturer@example.test', 'staff')).ctx;
+  const other = await service.context((await db.createSession('demo-other-account')).token);
+  const submitted = await service.dispatch('saveLog', [{}, '', {
+    studentId:'demo-student', activityId:'demo-activity-1', date:'2027-04-03', sessions:1, hoursEach:2,
+    location:'campus', reflection:'A fictional submission for testing WIL evidence uploads.'
+  }], own);
+  own = await service.context(own.rawSession);
+  const logId = submitted._result.id;
+  const args = ['logs',logId];
+  const file = { name:'Sample logbook.pdf', data:Buffer.from('%PDF-1.4\nDemo attachment\n%%EOF').toString('base64') };
+  const upload = (ctx, value = file) => service.dispatch('uploadAttachment', [...args,value], ctx);
+  await assert.rejects(upload(own, { ...file, name:'Locked file.html' }), /bad_file_type/);
+  await assert.rejects(upload(own, { ...file, data:Buffer.alloc(3 * 1024 * 1024 + 1).toString('base64') }), /bad_file_size/);
+  await assert.rejects(upload(await service.context(other.rawSession)), /not_allowed/);
+  const saved = await upload(own);
+  const [attachment] = saved.files;
+  assert.equal(attachment.name, file.name);
+  assert.equal(attachment.canRemove, true);
+  assert.equal((await upload(own)).files.length, 1);
+  const reviewed = await service.dispatch('listAttachments', args, await service.context(coord.rawSession));
+  assert.equal(reviewed.canUpload, false);
+  assert.equal(reviewed.files[0].canRemove, false);
+  assert.deepEqual(await service.dispatch('downloadAttachment', [...args,attachment.id], await service.context(coord.rawSession)), file);
+  await assert.rejects(service.dispatch('listAttachments', args, await service.context(lecturer.rawSession)), /not_allowed/);
+  await assert.rejects(service.dispatch('listAttachments', args, await service.context('')), /not_signed_in/);
+  await assert.rejects(service.dispatch('downloadAttachment', [...args,attachment.id], await service.context(other.rawSession)), /not_allowed/);
+  for (let i=2; i<=5; i++) await upload(own, { ...file, name:'Sample logbook ' + i + '.pdf' });
+  await assert.rejects(upload(own, { ...file, name:'Sample logbook 6.pdf' }), /too_many_files/);
+  await service.dispatch('reviewLog', [{},logId,'approved',''], coord);
+  const locked = await service.dispatch('listAttachments', args, await service.context(own.rawSession));
+  assert.equal(locked.canUpload, false);
+  await assert.rejects(service.dispatch('removeAttachment', [...args,attachment.id], own), /not_allowed/);
+  await service.dispatch('reviewLog', [{},logId,'rejected','Replace the file.'], coord);
+  assert.equal((await service.dispatch('removeAttachment', [...args,attachment.id], await service.context(own.rawSession))).files.length, 4);
+  await service.dispatch('deleteLog', [{},logId], own);
+  assert.equal((await db.getPool().query('SELECT id FROM wil_files WHERE record_path=$1', ['logs/' + logId])).rowCount, 0);
+});
+
+test('a lecturer can upload resources for their assigned class and enrolled students can download', async () => {
+  const owner = (await login('owner@example.test', 'staff')).ctx;
+  const lecturer = (await login('lecturer@example.test', 'staff')).ctx;
+  const student = (await login('student@example.test')).ctx;
+  const other = await service.context((await db.createSession('demo-other-account')).token);
+  const member = lecturer.all['staff/demo-lecturer'];
+  const course = { programmeId:'BESL', courseCode:'SESC 3 03' };
+  const file = { name:'Activity instructions.pdf', data:Buffer.from('%PDF-1.4\nDemo handout\n%%EOF').toString('base64') };
+  process.env.WIL_ACCOUNT_ADMIN_EMAIL = 'owner@example.test';
+  try {
+    await service.dispatch('saveStaff', [{},'demo-lecturer',member.name,'lecturer',member.campus,member.email,[course]], owner);
+    const saved = await service.dispatch('save', [{},'activities','',{ ...course,title:'Evidence test activity' }], lecturer);
+    const args = ['activities',saved._result.id];
+    const uploads = await service.dispatch('uploadAttachment', [...args,file], await service.context(lecturer.rawSession));
+    const [attachment] = uploads.files;
+    const audience = await service.dispatch('listAttachments', args, await service.context(student.rawSession));
+    assert.equal(audience.canUpload, false);
+    assert.equal(audience.files[0].canRemove, false);
+    assert.deepEqual(await service.dispatch('downloadAttachment', [...args,attachment.id], await service.context(student.rawSession)), file);
+    await assert.rejects(service.dispatch('uploadAttachment', [...args,file], await service.context(student.rawSession)), /not_allowed/);
+    await assert.rejects(service.dispatch('listAttachments', args, await service.context(other.rawSession)), /not_allowed/);
+    const shared = await service.dispatch('save', [{},'activities','',{ ...course,title:'All campuses',campus:'' }], owner);
+    await assert.rejects(service.dispatch('uploadAttachment', ['activities',shared._result.id,file], await service.context(lecturer.rawSession)), /not_allowed/);
+    await service.dispatch('saveStaff', [{},'demo-lecturer',member.name,'lecturer',member.campus,member.email,[]], owner);
+    await assert.rejects(service.dispatch('listAttachments', args, await service.context(lecturer.rawSession)), /not_allowed/);
+  } finally {
+    await db.put([{ path:'staff/demo-lecturer', data:member }]);
+    delete process.env.WIL_ACCOUNT_ADMIN_EMAIL;
+  }
+});
+
 test.after(async () => { await db.getPool().end(); });
 

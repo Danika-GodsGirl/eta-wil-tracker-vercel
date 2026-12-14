@@ -21,6 +21,7 @@ const API = async (fn, ...a) => {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ method: fn, args: a })
   });
+  if (response.status === 413) throw new Error('bad_file_size');
   const payload = await response.json().catch(() => ({ error: response.status >= 500 ? 'server_error' : 'bad_response' }));
   if (!response.ok || payload.error) throw new Error(payload.error || 'request_failed');
   return payload.result;
@@ -53,6 +54,10 @@ Object.assign(ERR, {
   expired_link: 'This email link has expired. Start registration or password reset again.',
   manager_locked: 'Your administrator account is protected. You can change other staff accounts.',
   bad_campus: 'Choose a campus for the staff member.',
+  bad_file_size: 'Choose a non-empty file up to 3 MB.',
+  bad_file_type: 'Choose a PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), JPG or PNG file.',
+  too_many_files: 'This record already has 5 files. Remove one before adding another.',
+  no_file: 'This file is no longer available.',
   bad_class: 'Choose a course from the assigned classes and check the programme and campus.',
   add_class_first: 'Click Add class to include the selected course before saving.',
   wait: 'Please wait a minute before trying again.',
@@ -121,6 +126,7 @@ function afterData() {
   document.body.classList.remove('booting');
   document.body.classList.toggle('auth', !signedIn());
   if (!signedIn()) { closeLogForm(); if (wasIn) showView('signin'); }
+  if (!signedIn() && $('attachments-dialog').open) $('attachments-dialog').close();
   const mine = me.students || [];
   if (!mine.includes(curStudent)) curStudent = mine[0] || '';
   renderAll();
@@ -234,6 +240,112 @@ function renderAll() {
   if (isStaff()) { [renderRoster, renderDash, renderRev, renderStu, renderPar, renderRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
   if (isCoord()) { [renderSet, renderEvalRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
 }
+
+// The dialog loads files only for the entry or activity the user has opened.
+let fileContext = null;
+const fileDialog = $('attachments-dialog');
+
+function fileButton(kind, id, caption) {
+  return h('button', { type:'button', class:'small', text:kind === 'logs' ? 'Evidence files' : 'Activity files',
+    onclick:() => openAttachments(kind, id, caption) });
+}
+
+async function openAttachments(kind, id, caption) {
+  const context = { kind, id };
+  fileContext = context;
+  $('attachments-title').textContent = kind === 'logs' ? 'Evidence files' : 'Activity files';
+  $('attachments-context').textContent = caption;
+  $('attachments-form').reset();
+  $('attachments-form').classList.add('hidden');
+  $('attachments-list').replaceChildren();
+  setMsg($('attachments-msg'), 'Loading files…');
+  if (!fileDialog.open) fileDialog.showModal();
+  try {
+    const result = await API('listAttachments', kind, id);
+    if (fileContext === context) {
+      renderAttachments(context, result);
+      setMsg($('attachments-msg'), '');
+    }
+  } catch (error) {
+    if (fileContext === context) setMsg($('attachments-msg'), errText(error), 'err');
+  }
+}
+
+function renderAttachments(context, result) {
+  $('attachments-form').classList.toggle('hidden', !result.canUpload);
+  $('attachments-list').replaceChildren(...(result.files.length ? result.files.map(file => {
+    const download = h('button', { type:'button', class:'small', text:'Download', 'aria-label':'Download ' + file.name,
+      onclick:event => run(event.currentTarget, $('attachments-msg'), async () => {
+        const result = await API('downloadAttachment', context.kind, context.id, file.id);
+        if (fileContext !== context) return;
+        const bytes = Uint8Array.from(atob(result.data), character => character.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type:'application/octet-stream' }));
+        const link = h('a', { href:url, download:result.name });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }).catch(() => {}) });
+    const remove = file.canRemove ? h('button', { type:'button', class:'small bad', text:'Remove',
+      onclick:event => {
+        const button = event.currentTarget;
+        if (!button.dataset.confirm) {
+          button.dataset.confirm = 'true';
+          button.textContent = 'Confirm remove';
+          return;
+        }
+        run(button, $('attachments-msg'), async () => {
+          const result = await API('removeAttachment', context.kind, context.id, file.id);
+          if (fileContext === context) renderAttachments(context, result);
+        }, 'File removed.').catch(() => {});
+      } }) : null;
+    return h('li', null, h('span', { text:file.name + ' · ' + Math.ceil(file.size / 1024) + ' KB' }),
+      h('div', { class:'actions' }, download, remove));
+  }) : [h('li', { class:'muted', text:'No files attached.' })]));
+}
+
+$('attachments-close').addEventListener('click', () => fileDialog.close());
+fileDialog.addEventListener('close', () => {
+  if (fileDialog.open) return;
+  fileContext = null;
+  $('attachments-form').reset();
+  $('attachments-list').replaceChildren();
+  $('attachments-context').textContent = '';
+  setMsg($('attachments-msg'), '');
+});
+
+$('attachments-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const context = fileContext, file = $('attachments-input').files[0];
+  if (!context || !file) return;
+  const message = $('attachments-msg');
+  if (!file.size || file.size > 3 * 1024 * 1024) return setMsg(message, ERR.bad_file_size, 'err');
+  const button = $('attachments-upload');
+  button.disabled = true;
+  setMsg(message, 'Uploading ' + file.name + '…');
+  const reader = new FileReader();
+  reader.onerror = () => {
+    if (fileContext === context) setMsg(message, 'The file could not be read. Choose it again.', 'err');
+    button.disabled = false;
+  };
+  reader.onload = async () => {
+    try {
+      if (fileContext !== context) return;
+      const data = reader.result.split(',')[1];
+      const result = await API('uploadAttachment', context.kind, context.id, { name:file.name, data });
+      if (fileContext !== context) return;
+      renderAttachments(context, result);
+      $('attachments-form').reset();
+      setMsg(message, 'File uploaded.', 'good');
+    } catch (error) {
+      if (fileContext === context) setMsg(message, errText(error), 'err');
+    } finally {
+      button.disabled = false;
+    }
+  };
+  reader.readAsDataURL(file);
+});
+
 // ================= STUDENT =================
 function renderMe() {
   const signed = !!(D._me || {}).email;
@@ -364,7 +476,8 @@ function renderMyActs(s) {
   const mine = LOGS_BY_STU[s.id] || [];
   $('ma-list').replaceChildren(...(acts.length ? acts.map(a => { const ls = mine.filter(l => l.activityId === a.id), ap = ls.filter(l => l.status === 'approved').reduce((t, l) => t + (Number(l.hours) || 0), 0), part = a.partnerId && get('partners', a.partnerId);
     return h('div', { class: 'entry' }, h('div', { class: 'top' }, h('div', null, h('b', { text: a.title }), h('div', { class: 'kind', text: [courseLabel(a.programmeId, a.courseCode), a.wilType, a.period, a.plannedHours ? 'about ' + a.plannedHours + ' hrs' : '', locText(a) + (part ? ': ' + part.name : '')].filter(Boolean).join(' · ') })),
-      h('div', { class: 'actions' }, h('span', { class: 'badge ' + (a.status === 'Complete' ? 'b-complete' : 'b-progress'), text: a.status || 'Planned' }), h('span', { class: 'pill', text: ls.length ? fmtH(ap) + ' hrs approved' : 'not logged yet' }), h('button', { type: 'button', class: 'small', onclick: () => openLogForm(a) }, icon('plus'), 'Log hours'))),
+      h('div', { class: 'actions' }, h('span', { class: 'badge ' + (a.status === 'Complete' ? 'b-complete' : 'b-progress'), text: a.status || 'Planned' }), h('span', { class: 'pill', text: ls.length ? fmtH(ap) + ' hrs approved' : 'not logged yet' }), h('button', { type: 'button', class: 'small', onclick: () => openLogForm(a) }, icon('plus'), 'Log hours'),
+        !courseOf(a.programmeId, a.courseCode) || Number(courseOf(a.programmeId, a.courseCode).year) === Number(s.year || 1) ? fileButton('activities', a.id, a.title) : null)),
       a.description ? h('div', { class: 'kind', text: a.description }) : null); }) : [h('p', { class: 'muted', text: 'No WIL activities have been set up for your programme yet. You can still log WIL you did yourself: choose your course, then "Other WIL activity".' })]));
 }
 function fillActsForStudent(s) {
@@ -436,6 +549,7 @@ function logCard(l, mode) {
   (l.comments || []).forEach(c => box.append(h('div', { class: 'comment ' + (c.role || '') }, h('b', { text: c.by }), h('span', { class: 'kind', text: ` (${c.role || 'staff'}${c.kind ? ', ' + c.kind : ''}) · ${fmtDate(c.at)}` }), h('div', { text: c.text }))));
   if (l.reviewedBy && l.status !== 'pending') box.append(h('div', { class: 'kind', text: (l.status === 'approved' ? 'Approved' : 'Rejected') + ' by ' + l.reviewedBy + ' on ' + fmtDate(l.reviewedAt) }));
   const acts = h('div', { class: 'actions' });
+  if (mode === 'student' || isCoord()) acts.append(fileButton('logs', l.id, [a.title, fmtDate(l.date)].filter(Boolean).join(' · ')));
   if (mode === 'student' && l.status !== 'approved') {
     acts.append(h('button', { type: 'button', class: 'small', text: 'Change', onclick: () => startEditLog(l) }));
     acts.append(h('button', { type: 'button', class: 'small bad', text: 'Delete', onclick: ev => { const b = ev.currentTarget; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Confirm delete'; return; } run(b, null, async () => apply(await API('deleteLog', A(), l.id))); } }));
@@ -469,7 +583,7 @@ $('np-save').addEventListener('click', ev => {
 $('w-cancel').addEventListener('click', closeLogForm);
 $('w-close').addEventListener('click', closeLogForm);
 $('w-open').addEventListener('click', () => openLogForm());
-$('w-save').addEventListener('click', ev => {
+function submitLog(ev) {
   const s = get('students', curStudent);
   if (!s) return setMsg($('w-msg'), 'No student record is linked to your account.', 'err');
   if (!$('w-course').value) return setMsg($('w-msg'), 'Choose the course.', 'err');
@@ -486,8 +600,18 @@ $('w-save').addEventListener('click', ev => {
   if ($('w-act').value === '_own' && !wp) return setMsg($('w-msg'), ERR.own_place, 'err');
   const d = { studentId: s.id, activityId: $('w-act').value, courseCode: $('w-course').value, ownTitle: $('w-otitle').value, ownType: $('w-otype').value, date: $('w-date').value, sessions: $('w-sess').value, hoursEach: $('w-each').value, location: wp ? 'workplace' : 'campus', partnerId: wp ? $('w-place').value : '', mentorName: wp ? $('w-mname').value : '', mentorPhone: wp ? $('w-mphone').value : '', mentorEmail: wp ? $('w-memail').value : '', reflection: $('w-refl').value, studentRating: readRate($('w-rate'), $('w-rnote')) };
   const was = editLog;
-  run(ev.currentTarget, $('w-msg'), async () => { apply(await API('saveLog', A(), editLog, d)); closeLogForm(); toast(was ? 'Entry updated and sent for approval again.' : 'Submitted. Your coordinator will approve the hours.'); $('me-logs').scrollIntoView({ behavior: 'smooth', block: 'start' }); }, '').catch(() => {});
-});
+  const button = ev.currentTarget, addFiles = button.id === 'w-save-files';
+  const otherButton = $(addFiles ? 'w-save' : 'w-save-files');
+  otherButton.disabled = true;
+  run(button, $('w-msg'), async () => {
+    const { _result } = apply(await API('saveLog', A(), was, d));
+    closeLogForm();
+    toast(was ? 'Entry updated and sent for approval again.' : 'Submitted. Your coordinator will approve the hours.');
+    if (addFiles) openAttachments('logs', _result.id, [logAct(get('logs', _result.id)).title, fmtDate(d.date)].filter(Boolean).join(' · '));
+    else $('me-logs').scrollIntoView({ behavior:'smooth', block:'start' });
+  }).catch(() => {}).finally(() => { otherButton.disabled = false; });
+}
+['w-save','w-save-files'].forEach(id => $(id).addEventListener('click', submitLog));
 // ================= ACTIVITIES =================
 function syncAfLoc() { const wp = $('af-loc').value === 'workplace'; document.querySelectorAll('.af-wp').forEach(e => e.classList.toggle('hidden', !wp)); }
 $('af-loc').addEventListener('change', syncAfLoc);
@@ -509,6 +633,7 @@ function renderActs() {
     const part = a.partnerId && get('partners', a.partnerId);
     const actions = h('td', { class: 'staffcol' + (isStaff() ? '' : ' hidden') }, h('div', { class: 'actions' },
       canEditActivity(a) ? h('button', { type: 'button', class: 'small', text: 'Edit', onclick: () => openActForm(a) }) : null,
+      fileButton('activities', a.id, a.title),
       h('button', { type: 'button', class: 'small', text: 'Rate', onclick: () => openRate(a) }),
       h('button', { type: 'button', class: 'small', text: 'Entries', onclick: () => { tab = 'rev'; $('r-status').value = ''; $('r-prog').value = a.programmeId || ''; renderRev(); $('r-course').value = a.courseCode || ''; renderAll(); } })));
     return h('tr', null,
@@ -557,16 +682,21 @@ function openActForm(a) {
 $('a-new').addEventListener('click', () => openActForm(null));
 $('af-prog').addEventListener('change', () => fill($('af-course'), activityCourseOptions(), false));
 $('af-cancel').addEventListener('click', () => $('a-form').classList.add('hidden'));
-$('af-save').addEventListener('click', ev => {
+function submitActivity(ev) {
   const d = { programmeId: $('af-prog').value, courseCode: $('af-course').value, title: $('af-titlei').value.trim(), wilType: $('af-type').value, campus: $('af-campus').value, period: $('af-period').value, frequency: $('af-freq').value, deliveryMode: $('af-mode').value, staffLead: $('af-lead').value, location: $('af-loc').value, partnerId: $('af-loc').value === 'campus' ? '' : $('af-partner').value, mentorName: $('af-loc').value === 'workplace' ? $('af-mname').value : '', mentorPhone: $('af-loc').value === 'workplace' ? $('af-mphone').value : '', mentorEmail: $('af-loc').value === 'workplace' ? $('af-memail').value : '', venue: $('af-venue').value, plannedHours: $('af-hours').value === '' ? '' : Number($('af-hours').value), plannedStudents: $('af-n').value === '' ? '' : Number($('af-n').value), status: $('af-status').value, risk: $('af-risk').value, learningOutcome: $('af-lo').value, description: $('af-desc').value, notes: $('af-notes').value };
   if (!d.programmeId || !d.courseCode) return setMsg($('af-msg'), 'Choose the programme and course.', 'err');
   if (!d.title) return setMsg($('af-msg'), 'Type the activity title.', 'err');
-  run(ev.currentTarget, $('af-msg'), async () => {
-    apply(await API('save', A(), 'activities', editAct, d));
+  const button = ev.currentTarget, addFiles = button.id === 'af-save-files';
+  const otherButton = $(addFiles ? 'af-save' : 'af-save-files');
+  otherButton.disabled = true;
+  run(button, $('af-msg'), async () => {
+    const { _result } = apply(await API('save', A(), 'activities', editAct, d));
     $('a-form').classList.add('hidden');
+    if (addFiles) openAttachments('activities', _result.id, d.title);
     if (isLecturer()) toast('Activity saved. Students in this class can see it in My WIL.');
-  }, 'Saved.');
-});
+  }, 'Saved.').catch(() => {}).finally(() => { otherButton.disabled = false; });
+}
+['af-save','af-save-files'].forEach(id => $(id).addEventListener('click', submitActivity));
 $('af-del').addEventListener('click', ev => { const b = ev.currentTarget; const n = list('logs').filter(l => l.activityId === editAct).length; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = n ? `Confirm: hide it (${n} student entries are kept)` : 'Confirm delete'; return; } delete b.dataset.arm; b.textContent = 'Delete activity'; run(b, $('af-msg'), async () => { apply(n ? await API('save', A(), 'activities', editAct, { archived: true }) : await API('save', A(), 'activities', editAct, null)); $('a-form').classList.add('hidden'); }); });
 function openRate(a) {
   rateAct = a.id; $('ar-box').classList.remove('hidden'); $('ar-title').textContent = 'Rate: ' + a.title;

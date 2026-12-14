@@ -25,7 +25,7 @@ const server = http.createServer(async (req,res) => {
   if (req.url === '/api/health') return health(req,res);
   if (req.url === '/api/rpc') {
     let body='';
-    for await (const chunk of req) { body += chunk; if (body.length > 2_000_000) { res.statusCode=413; return res.end(); } }
+    for await (const chunk of req) { body += chunk; if (body.length > 4_300_000) { res.statusCode=413; return res.end(); } }
     req.body = body;
     return rpc(req,res);
   }

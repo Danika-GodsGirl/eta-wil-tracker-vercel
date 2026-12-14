@@ -47,6 +47,19 @@ const rpc = (method, args, cookie = '') => fetch(`http://127.0.0.1:${port}/api/r
   if(!complete.ok)throw new Error('The user could not choose a personal password.');
   const final = await rpc('signIn', [issued.email,'Personal-test-123']);
   if(!final.ok||!final.headers.get('set-cookie')||!(await final.json()).result?.role)throw new Error('The personal password could not sign in.');
-  console.log('HTTP integration verified: assets, campus scope, disabled email, and the complete administrator-issued password flow.');
+  const studentCookie = final.headers.get('set-cookie').split(';')[0];
+  const bytes = Buffer.alloc(3 * 1024 * 1024, 32);
+  bytes.write('%PDF-1.4\n');
+  const evidence = { name:'Demo evidence.pdf', data:bytes.toString('base64') };
+  const attached = await rpc('uploadAttachment', ['logs','demo-log-pending',evidence],studentCookie);
+  const { result:saved } = await attached.json();
+  if(!attached.ok||saved?.files[0]?.size!==bytes.length)throw new Error('Student evidence upload failed.');
+  const fileId = saved.files[0].id;
+  const downloaded = await rpc('downloadAttachment',['logs','demo-log-pending',fileId],cookie);
+  const { result:copy } = await downloaded.json();
+  if(!downloaded.ok||!downloaded.headers.get('cache-control')?.includes('no-store')||copy?.data!==evidence.data)throw new Error('Campus coordinator evidence download failed.');
+  const denied = await rpc('downloadAttachment',['logs','demo-log-pending',fileId]);
+  if(denied.status!==403&&denied.status!==400)throw new Error('Private evidence download allowed without a session.');
+  console.log('HTTP integration verified: campus scope, manual passwords and private evidence uploads and downloads.');
 })().finally(()=>child.kill()).catch(error=>{console.error(error);process.exitCode=1;});
 
