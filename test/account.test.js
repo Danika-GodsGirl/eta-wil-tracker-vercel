@@ -68,3 +68,20 @@ test('choosing a first password signs the person straight in', async () => {
   assert.equal(done.__maxAge, 30 * 24 * 3600);
   await service.dispatch('changePassword', ['Fresh-start-135', 'DemoPass123!', false], ctx);
 });
+
+test('production blocks seeded demo accounts and their existing sessions', async () => {
+  const manager = await signIn('owner@example.test', 'DemoPass123!');
+  const oldEnv = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = 'production';
+  try {
+    await assert.rejects(signIn('owner@example.test', 'DemoPass123!'), /wrong_password/);
+    const anonymousContext = await service.context(manager.result.__session);
+    assert.equal(anonymousContext.who.account, null);
+    const data = await service.dispatch('getData', [], anonymousContext);
+    assert.equal(data._me.signedIn, false);
+    assert.ok(Object.keys(data).every(path => /^(?:_|settings\/|programmes\/)/.test(path)));
+  } finally {
+    if (oldEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = oldEnv;
+  }
+});
