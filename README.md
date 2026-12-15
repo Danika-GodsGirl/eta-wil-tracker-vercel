@@ -10,9 +10,8 @@ Everyone uses one sign-in page: students, lecturers, campus coordinators and WIL
 
 1. **First sign-in.** Staff add your approved email to your staff or student record. The WIL administrator issues you a temporary password. Enter it with your email and choose a personal password (at least 10 characters with a letter and a number).
 2. **Start using the tracker** as soon as you save your personal password. Tick **Keep me signed in** on your own device for a 30-day session. The standard session lasts 12 hours.
-3. **Forgot your password?** Ask the WIL administrator for another temporary password. Choosing a new personal password ends your older sessions.
 
-The configured WIL administrator generates passwords in **Set-up → Temporary passwords**. Each password applies to one email, expires after 72 hours, and is replaced when a new one is issued for that account.
+The configured WIL administrator generates passwords in **Set-up → Temporary passwords**. Each password applies to one email and expires after 72 hours. Issuing a new temporary password replaces any earlier temporary password for that account. Once the user saves their new personal password, their older sessions end.
 
 After five wrong passwords the account waits 15 minutes. Sign-in messages never reveal whether an email has an account.
 
