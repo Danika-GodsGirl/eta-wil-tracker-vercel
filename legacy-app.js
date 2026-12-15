@@ -4,7 +4,7 @@ window.addEventListener('error', e => console.error('Page error:', e.message, e.
 const $ = id => document.getElementById(id);
 const h = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) for (const [k, v] of Object.entries(props)) { if (v == null || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } for (const c of kids) if (c != null && c !== false) e.append(c); return e; };
 const setMsg = (el, text, kind) => { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); };
-const ICONS = {"book": "<path d=\"M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z\"/><path d=\"M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z\"/>", "star": "<path d=\"m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z\"/>", "grid": "<rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/>", "approve": "<rect x=\"8\" y=\"2\" width=\"8\" height=\"4\" rx=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"m9 14 2 2 4-4\"/>", "users": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/>", "calendar": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M16 2v4M8 2v4M3 10h18\"/>", "building": "<rect x=\"4\" y=\"2\" width=\"16\" height=\"20\" rx=\"2\"/><path d=\"M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01\"/>", "flask": "<path d=\"M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3\"/><path d=\"M7 15h10\"/>", "sliders": "<path d=\"M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6\"/>", "check": "<path d=\"M22 11.08V12a10 10 0 1 1-5.93-9.14\"/><path d=\"m9 11 3 3L22 4\"/>", "alert": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4M12 17h.01\"/>", "plus": "<path d=\"M12 5v14M5 12h14\"/>", "eye": "<path d=\"M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>", "eyeoff": "<path d=\"M9.88 9.88a3 3 0 1 0 4.24 4.24\"/><path d=\"M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68\"/><path d=\"M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61\"/><path d=\"m2 2 20 20\"/>", "inbox": "<path d=\"M22 12h-6l-2 3h-4l-2-3H2\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/>"};
+const ICONS = {"save": "<path d=\"M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z\"/><path d=\"M17 21v-8H7v8M7 3v5h8\"/>", "x": "<path d=\"M18 6 6 18M6 6l12 12\"/>", "trash": "<path d=\"M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6\"/>", "download": "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5M12 15V3\"/>", "upload": "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m17 8-5-5-5 5M12 3v12\"/>", "pencil": "<path d=\"M12 20h9\"/><path d=\"M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z\"/>", "send": "<path d=\"m22 2-7 20-4-9-9-4Z\"/><path d=\"M22 2 11 13\"/>", "clip": "<path d=\"m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48\"/>", "tick": "<path d=\"M20 6 9 17l-5-5\"/>", "xc": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6M9 9l6 6\"/>", "msg": "<path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/>", "left": "<path d=\"M19 12H5M12 19l-7-7 7-7\"/>", "right": "<path d=\"M5 12h14M12 5l7 7-7 7\"/>", "key": "<circle cx=\"7.5\" cy=\"15.5\" r=\"5.5\"/><path d=\"m21 2-9.6 9.6\"/><path d=\"m15.5 7.5 3 3L22 7l-3-3\"/>", "copy": "<rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"2\"/><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"/>", "unlink": "<path d=\"m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71\"/><path d=\"m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71\"/><path d=\"M8 2v3M2 8h3M16 22v-3M22 16h-3\"/>", "list": "<path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/>", "login": "<path d=\"M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4\"/><path d=\"m10 17 5-5-5-5M15 12H3\"/>", "logout": "<path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"/><path d=\"m16 17 5-5-5-5M21 12H9\"/>", "user": "<path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\"/><circle cx=\"12\" cy=\"7\" r=\"4\"/>", "userx": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"m17 8 5 5M22 8l-5 5\"/>", "userplus": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M19 8v6M22 11h-6\"/>", "shield": "<path d=\"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10\"/>", "sun": "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41\"/>", "moon": "<path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\"/>", "monitor": "<rect x=\"2\" y=\"3\" width=\"20\" height=\"14\" rx=\"2\"/><path d=\"M8 21h8M12 17v4\"/>", "menu": "<path d=\"M4 6h16M4 12h16M4 18h16\"/>", "search": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>", "bell": "<path d=\"M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9\"/><path d=\"M10.3 21a1.94 1.94 0 0 0 3.4 0\"/>", "help": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01\"/>", "clock": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>", "hourglass": "<path d=\"M5 22h14M5 2h14M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2\"/>", "trend": "<path d=\"m22 7-8.5 8.5-5-5L2 17\"/><path d=\"M16 7h6v6\"/>", "target": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><circle cx=\"12\" cy=\"12\" r=\"6\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>", "flag": "<path d=\"M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z\"/><path d=\"M4 22v-7\"/>", "mic": "<path d=\"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2M12 19v3\"/>", "pin": "<path d=\"M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>", "layers": "<path d=\"m12 2 10 5-10 5L2 7z\"/><path d=\"m2 17 10 5 10-5M2 12l10 5 10-5\"/>", "filecheck": "<path d=\"M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z\"/><path d=\"M14 2v6h6M9 15l2 2 4-4\"/>", "file": "<path d=\"M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z\"/><path d=\"M14 2v6h6M16 13H8M16 17H8M10 9H8\"/>", "info": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4M12 8h.01\"/>", "chevl": "<path d=\"m11 17-5-5 5-5M18 17l-5-5 5-5\"/>", "chevr": "<path d=\"m13 17 5-5-5-5M6 17l5-5-5-5\"/>", "chev": "<path d=\"m9 18 6-6-6-6\"/>", "home": "<path d=\"m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/><path d=\"M9 22V12h6v10\"/>", "mail": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\"/>", "lock": "<rect x=\"3\" y=\"11\" width=\"18\" height=\"11\" rx=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>", "laptop": "<path d=\"M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16\"/>", "filter": "<path d=\"M22 3H2l8 9.46V19l4 2v-8.54z\"/>", "zap": "<path d=\"M13 2 3 14h9l-1 8 10-12h-9l1-8z\"/>", "award": "<circle cx=\"12\" cy=\"8\" r=\"6\"/><path d=\"M15.48 12.89 17 22l-5-3-5 3 1.52-9.11\"/>", "sheet": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18M3 15h18M9 3v18\"/>", "cap": "<path d=\"M22 10 12 5 2 10l10 5 10-5z\"/><path d=\"M6 12v5c3 3 9 3 12 0v-5\"/>", "keyboard": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10\"/>", "arrowup": "<path d=\"m5 12 7-7 7 7M12 19V5\"/>", "play": "<polygon points=\"6 3 20 12 6 21 6 3\"/>", "chart": "<path d=\"M3 3v18h18\"/><path d=\"M18 17V9M13 17V5M8 17v-3\"/>", "sparkle": "<path d=\"m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z\"/>", "wave": "<path d=\"M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8\"/><path d=\"M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15\"/>", "book": "<path d=\"M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z\"/><path d=\"M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z\"/>", "star": "<path d=\"m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z\"/>", "grid": "<rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/>", "approve": "<rect x=\"8\" y=\"2\" width=\"8\" height=\"4\" rx=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"m9 14 2 2 4-4\"/>", "users": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/>", "calendar": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M16 2v4M8 2v4M3 10h18\"/>", "building": "<rect x=\"4\" y=\"2\" width=\"16\" height=\"20\" rx=\"2\"/><path d=\"M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01\"/>", "flask": "<path d=\"M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3\"/><path d=\"M7 15h10\"/>", "sliders": "<path d=\"M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6\"/>", "check": "<path d=\"M22 11.08V12a10 10 0 1 1-5.93-9.14\"/><path d=\"m9 11 3 3L22 4\"/>", "alert": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4M12 17h.01\"/>", "plus": "<path d=\"M12 5v14M5 12h14\"/>", "eye": "<path d=\"M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>", "eyeoff": "<path d=\"M9.88 9.88a3 3 0 1 0 4.24 4.24\"/><path d=\"M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68\"/><path d=\"M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61\"/><path d=\"m2 2 20 20\"/>", "inbox": "<path d=\"M22 12h-6l-2 3h-4l-2-3H2\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/>"};
 const icon = name => { const t = document.createElement('template'); t.innerHTML = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>'; return t.content.firstChild; };
 let toastTimer = 0;
 function toast(text, kind) { const t = $('toast'); if (!t) return; t.replaceChildren(icon(kind === 'err' ? 'alert' : 'check'), document.createTextNode(text)); t.className = kind === 'err' ? 'err' : ''; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
@@ -23,7 +23,11 @@ const API = async (fn, ...a) => {
   });
   if (response.status === 413) throw new Error('bad_file_size');
   const payload = await response.json().catch(() => ({ error: response.status >= 500 ? 'server_error' : 'bad_response' }));
-  if (!response.ok || payload.error) throw new Error(payload.error || 'request_failed');
+  if (!response.ok || payload.error) {
+    // A session that ended elsewhere (expired, signed out everywhere) returns everyone to the sign-in page.
+    if (payload.error === 'not_signed_in' && fn !== 'getData' && signedIn()) setTimeout(() => refresh().catch(() => {}), 0);
+    throw new Error(payload.error || 'request_failed');
+  }
   return payload.result;
 };
 const ERR = {
@@ -84,14 +88,18 @@ Object.assign(ERR, {
   request_failed: 'The tracker could not be reached. Check your connection and try again.',
   bad_response: 'The tracker could not be reached. Check your connection and try again.',
   server_error: 'Something went wrong on the server. Try again in a moment.',
-  database_not_configured: 'The tracker database is not connected yet. Contact your WIL manager.'
+  database_not_configured: 'The tracker database is not connected yet. Contact your WIL manager.',
+  wrong_current: 'Your current password is not right. Check it and try again.',
+  account_changed: 'Your account changed. Sign in again if needed, then retry.',
+  missing_current: 'Type your current password.',
+  bad_same_password: 'Choose a new password that is different from your current one.'
 });
 const errText = e => { const m = String(e && e.message || e); for (const k in ERR) if (m.includes(k)) return ERR[k]; return 'Something went wrong: ' + m.slice(0, 120); };
 async function run(btn, msgEl, fn, okText) {
-  if (btn) btn.disabled = true; if (msgEl) setMsg(msgEl, 'Working…');
+  if (btn) { btn.disabled = true; if (btn.classList.contains('primary')) btn.classList.add('busy'); } if (msgEl) setMsg(msgEl, 'Working…');
   try { const r = await fn(); if (msgEl) setMsg(msgEl, typeof okText === 'function' ? okText(r) : (okText || ''), 'good'); return r; }
   catch (e) { if (msgEl) setMsg(msgEl, errText(e), 'err'); else toast(errText(e), 'err'); if (String(e && e.message || e).includes('not_signed_in')) refresh().catch(() => {}); throw e; }
-  finally { if (btn) btn.disabled = false; }
+  finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); } }
 }
 // ---------- state ----------
 let D = {}, staffToken = '', token = '', myEmail = '', staff = null, curStudent = '', tab = 'me', editLog = '', editAct = '', editStu = '', editPar = '', rateAct = '';
@@ -134,7 +142,11 @@ function afterData() {
   if (!me.accountAdmin) clearTemporaryDisplay();
   document.body.classList.remove('booting');
   document.body.classList.toggle('auth', !signedIn());
-  if (!signedIn()) { closeLogForm(); if (wasIn) showView('signin'); }
+  if (!signedIn()) {
+    closeLogForm(); closeSide(); closeMenu();
+    ['account-dialog', 'cmd-dialog', 'keys-dialog'].forEach(id => { if ($(id).open) $(id).close(); });
+    if (wasIn) { showView('signin'); setMsg($('l-msg'), 'Your session has ended. Please sign in again.', 'err'); }
+  }
   if (!signedIn() && $('attachments-dialog').open) $('attachments-dialog').close();
   const mine = me.students || [];
   if (!mine.includes(curStudent)) curStudent = mine[0] || '';
@@ -199,19 +211,21 @@ const stars = n => n == null ? '' : '★'.repeat(Math.round(n)) + '☆'.repeat(5
 // ---------- nav ----------
 const isStudentIn = () => !!(D && D._me && D._me.email && (D._me.students || []).length);
 const pendingCount = () => list('logs').filter(l => l.status === 'pending').length;
+// [key, label, who can see it, icon, menu group, short description, heading colours]
 const TABS = [
-  ['me', 'My WIL', isStudentIn, 'book'],
-  ['myeval', 'My evaluations', isStudentIn, 'star'],
-  ['dash', 'Dashboard', isStaff, 'grid'],
-  ['rev', 'Approvals', isStaff, 'approve'],
-  ['stu', 'Students', isStaff, 'users'],
-  ['classes', 'My classes', isLecturer, 'book'],
-  ['acts', 'Activities', isStaff, 'calendar'],
-  ['par', 'Partners', isStaff, 'building'],
-  ['res', 'Research', isStaff, 'flask'],
-  ['eval', 'Evaluations', isCoord, 'star'],
-  ['set', 'Set-up', isCoord, 'sliders']
+  ['me', 'My WIL', isStudentIn, 'book', 'learn', 'Log hours, reflect and follow your progress', ['#3557e8', '#4ca4eb']],
+  ['myeval', 'My evaluations', isStudentIn, 'star', 'learn', 'Anonymous course and lecturer evaluations', ['#e6a700', '#f48734']],
+  ['dash', 'Dashboard', isStaff, 'grid', 'overview', 'Progress across students, activities and hours', ['#3557e8', '#8235bf']],
+  ['rev', 'Approvals', isStaff, 'approve', 'overview', 'Approve, return and comment on WIL entries', ['#15803d', '#63bd20']],
+  ['classes', 'My classes', isLecturer, 'cap', 'teach', 'Choose the courses you teach', ['#8235bf', '#e63061']],
+  ['stu', 'Students', isStaff, 'users', 'teach', 'Hours, status and monitoring per student', ['#1d4ed8', '#4ca4eb']],
+  ['acts', 'Activities', isStaff, 'calendar', 'teach', 'WIL activities students log hours against', ['#f48734', '#e63061']],
+  ['par', 'Partners', isStaff, 'building', 'network', 'Host organisations, workplaces and speakers', ['#0e9488', '#63bd20']],
+  ['res', 'Research', isStaff, 'flask', 'insight', 'Compare ratings and WIL outcomes', ['#6d28d9', '#3557e8']],
+  ['eval', 'Evaluations', isCoord, 'award', 'insight', 'Anonymous evaluation results', ['#e6a700', '#e63061']],
+  ['set', 'Set-up', isCoord, 'sliders', 'admin', 'Students, programmes, staff access and exports', ['#475569', '#0c1222']]
 ];
+const NAV_GROUPS = { learn: 'My learning', overview: 'Overview', teach: 'Teaching', network: 'Network', insight: 'Insights', admin: 'Administration' };
 const homeTab = () => isStaff() ? 'dash' : 'me';
 function go(k) {
   if (k !== 'set') clearTemporaryDisplay();
@@ -221,19 +235,42 @@ function go(k) {
   renderAll();
   window.scrollTo(0, 0);
 }
+function navCount(k) {
+  if (k === 'myeval') { const st = isStudentIn() && get('students', curStudent); return st ? evTodo(st) : 0; }
+  if (k === 'rev') return isCoord() ? pendingCount() : 0;
+  if (k === 'me') { const st = get('students', curStudent); return st ? (LOGS_BY_STU[st.id] || []).filter(l => l.status === 'rejected').length : 0; }
+  if (k === 'classes') return isLecturer() && !myClasses().length ? 1 : 0;
+  return 0;
+}
 function renderNav() {
   const visible = TABS.filter(t => t[2]());
   if (!visible.find(t => t[0] === tab)) tab = homeTab();
   // A signed-in student without a linked record still gets the My WIL page, which explains what to do.
   const shown = visible.length ? visible : [TABS[0]];
-  const evStu = isStudentIn() && get('students', curStudent), evN = evStu ? evTodo(evStu) : 0, pend = isCoord() ? pendingCount() : 0;
-  $('nav').replaceChildren(...shown.map(([k, t, , ic]) => {
-    const n = k === 'myeval' ? evN : k === 'rev' ? pend : 0;
-    return h('button', { type: 'button', class: tab === k ? 'on' : null, 'data-tab': k, 'aria-current': tab === k ? 'page' : null, onclick: () => go(k) }, icon(ic), t, n ? h('span', { class: 'cnt', text: String(n), title: k === 'rev' ? n + ' waiting for approval' : n + ' to do' }) : null);
-  }));
+  const items = []; let group = '';
+  for (const t of shown) {
+    const [k, label, , ic, g, desc] = t;
+    if (g !== group) { group = g; items.push(h('div', { class: 'nv-g', role: 'presentation', text: NAV_GROUPS[g] || '' })); }
+    const n = navCount(k);
+    const tip = n ? (k === 'rev' ? n + ' waiting for approval' : k === 'me' ? n + ' returned for changes' : k === 'classes' ? 'Choose your classes' : n + ' to do') : '';
+    items.push(h('button', { type: 'button', class: 'nv' + (tab === k ? ' on' : ''), 'data-tab': k, 'aria-current': tab === k ? 'page' : null, title: label + (tip ? ' · ' + tip : ''), 'aria-label': label + (tip ? ' · ' + tip : ''), onclick: () => { go(k); closeSide(); } },
+      icon(ic), h('span', { class: 'nv-t', text: label }), n ? h('span', { class: 'cnt', text: k === 'classes' ? '!' : String(n), title: tip }) : null));
+  }
+  $('nav').replaceChildren(...items);
   document.querySelectorAll('.tab').forEach(s => s.classList.toggle('hidden', s.id !== 't-' + tab));
   const cur = TABS.find(t => t[0] === tab);
   document.title = (cur ? cur[1] + ' · ' : '') + 'eta WIL Tracker';
+  if (cur) {
+    $('crumb-ic').replaceChildren(icon(cur[3])); $('crumb-group').textContent = NAV_GROUPS[cur[4]] || ''; $('crumb-page').textContent = cur[1];
+  }
+  // Each page heading carries its section icon.
+  for (const [k, , , ic, , , colours] of TABS) {
+    const head = document.querySelector('#t-' + k + ' > .phead > div:first-child');
+    if (!head || head.querySelector('.ph-ic')) continue;
+    const box = h('span', { class: 'ph-ic', style: `--ph1:${colours[0]};--ph2:${colours[1]}` }, icon(ic));
+    head.prepend(box);
+  }
+  renderBell();
 }
 const ROLE_NAME = { owner: 'WIL manager', coordinator: 'Campus coordinator', lecturer: 'Lecturer / reviewer' };
 function renderRole() {
@@ -244,6 +281,9 @@ function renderRole() {
   $('user-av').textContent = initials || '?';
   $('user-name').textContent = name; $('user-role').textContent = staff ? (ROLE_NAME[staff.role] || staff.role) : 'Student';
   $('um-name').textContent = name; $('um-role').textContent = role; $('um-email').textContent = myEmail;
+  $('um-av').textContent = initials || '?';
+  renderSideCard();
+  $('um-password').classList.toggle('hidden', !!me.demo);
   $('demo-bar').classList.toggle('hidden', !me.demo);
   $('sign-out').classList.toggle('hidden', !!me.demo);
 }
@@ -257,6 +297,8 @@ function renderAll() {
   if (isStaff()) { [renderRoster, renderDash, renderRev, renderStu, renderPar, renderRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
   if (isLecturer() && tab === 'classes') renderMyClasses();
   if (isCoord()) { [renderSet, renderEvalRes].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
+  try { renderNext(); } catch (e) { console.error(e); }
+  if (isCoord()) try { buildJump(); } catch (e) { console.error(e); }
 }
 
 // The dialog loads files only for the entry or activity the user has opened.
@@ -388,7 +430,7 @@ function renderMe() {
   $('me-name').textContent = studentLabel(s);
   $('me-sub').textContent = `${progName(s.programmeId)} · Year ${s.year || 1} · ${s.campus || 'campus not set'}`;
   const tiles = [['Approved WIL hours', fmtH(st.appr), 'c4'], ['Waiting for approval', fmtH(st.pend), 'c3'], ['Required this year', st.req ? fmtH(st.req) : 'not set', 'c1'], ['Complete', st.pct == null ? '—' : Math.round(st.pct * 100) + '%', 'c2'], ['WIL status', st.status, 'c6']];
-  $('me-tiles').replaceChildren(...tiles.map(([l, v, c]) => h('div', { class: 'tile' }, h('div', { class: 'lbl', text: l }), h('div', { class: 'big ' + c, text: v, style: String(v).length > 8 ? 'font-size:20px' : null }))));
+  $('me-tiles').replaceChildren(...tiles.map(tileEl));
   $('me-track').replaceWith(Object.assign(track(st.pct, st.req ? st.pend / st.req : 0), { id: 'me-track' }));
   renderElectives(s, $('el-card'), $('el-list'), $('el-note'));
   renderMyActs(s);
@@ -828,7 +870,10 @@ $('ar-cancel').addEventListener('click', () => $('ar-box').classList.add('hidden
 $('ar-save').addEventListener('click', ev => run(ev.currentTarget, $('ar-msg'), async () => apply(await API('rateActivity', A(), rateAct, readRate($('ar-rate'), $('ar-note')))), 'Rating saved. Thank you.'));
 // ================= DASHBOARD =================
 function filtStudents(cm, pg, yr) { return list('students').filter(s => !s.archived && (!cm || s.campus === cm) && (!pg || s.programmeId === pg) && (!yr || String(s.year || 1) === yr)); }
-function tiles(el, arr) { el.replaceChildren(...arr.map(([l, v, c, sub]) => h('div', { class: 'tile' }, h('div', { class: 'lbl', text: l }), h('div', { class: 'big ' + (c || ''), text: v }), sub ? h('div', { class: 'sub', text: sub }) : null))); }
+const TILE_ICONS = [[/not started|at risk|high-priority|risk/i, 'alert'], [/withdrawn/i, 'userx'], [/waiting|pending/i, 'hourglass'], [/approved.*hour|wil hours|hours/i, 'clock'], [/complete|approved/i, 'check'], [/in progress/i, 'trend'], [/average|%|complete$/i, 'target'], [/total students|students/i, 'users'], [/required/i, 'flag'], [/speaker/i, 'mic'], [/site visit|shadow/i, 'pin'], [/simulated|service/i, 'layers'], [/agreement/i, 'filecheck'], [/partner/i, 'building'], [/activit/i, 'calendar'], [/status/i, 'info'], [/entr/i, 'file']];
+const tileIcon = label => (TILE_ICONS.find(([re]) => re.test(label)) || [0, 'chart'])[1];
+const tileEl = ([l, v, c, sub]) => h('div', { class: 'tile' }, h('div', { class: 'lbl' }, h('span', { class: 't-ic' }, icon(tileIcon(l))), h('span', { text: l })), h('div', { class: 'big ' + (c || ''), text: v, style: String(v).length > 9 ? 'font-size:20px' : null }), sub ? h('div', { class: 'sub', text: sub }) : null);
+function tiles(el, arr) { el.replaceChildren(...arr.map(tileEl)); }
 function renderDash() {
   fill($('d-campus'), campusOpts('All campuses')); fill($('d-prog'), progOpts('All programmes'));
   const cm = $('d-campus').value, pg = $('d-prog').value, yr = $('d-year').value;
@@ -1029,7 +1074,7 @@ function renderRoster() {
   const lecturer = isLecturer();
   const area = $(lecturer ? 't-stu' : 't-set');
   const card = $('roster-card');
-  if (card.parentElement !== area) area.querySelector('.phead').after(card);
+  if (card.parentElement !== area) (area.querySelector(':scope > .jump') || area.querySelector('.phead')).after(card);
   $('roster-title').textContent = lecturer ? 'Add students to your class' : 'Students: bulk upload per programme';
   $('one-box').querySelector('summary').textContent = lecturer ? 'Add one student' : 'Add one student (to a programme, and optionally only some of its courses)';
   $('roster-help').textContent = lecturer
@@ -1664,92 +1709,436 @@ $('demo-clear').addEventListener('click', ev => run(ev.currentTarget, $('demo-ms
 function showView(v) {
   document.querySelectorAll('.av-view').forEach(f => f.classList.toggle('hidden', f.dataset.view !== v));
   const first = document.querySelector(`.av-view[data-view="${v}"] input:not([type=hidden]):not([type=checkbox])`);
-  if (first && !document.body.classList.contains('booting')) setTimeout(() => { if (!first.value) first.focus(); }, 30);
+  if (first && !document.body.classList.contains('booting')) setTimeout(() => { if (!first.value) first.focus(); else if (v === 'signin' && !$('l-password').value) $('l-password').focus(); }, 30);
 }
+function shake() { const l = document.querySelector('.login'); if (!l) return; l.classList.remove('shake'); void l.offsetWidth; l.classList.add('shake'); }
 let firstCredentials = null;
 function clearFirstPassword() {
   firstCredentials = null;
-  ['first-password','first-password2'].forEach(id => { $(id).value = ''; });
+  ['first-password','first-password2'].forEach(id => { $(id).value = ''; $(id).dispatchEvent(new Event('input')); });
   $('first-account').textContent = '';
 }
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
-  clearFirstPassword();
+  const to = b.dataset.go || 'signin';
+  if (to === 'signin') clearFirstPassword();
   document.querySelectorAll('.login .msg').forEach(m => setMsg(m, ''));
-  showView('signin');
+  showView(to);
 }));
 document.querySelectorAll('[data-eye]').forEach(b => b.addEventListener('click', () => {
   const inp = $(b.dataset.eye), show = inp.type === 'password';
   inp.type = show ? 'text' : 'password'; b.replaceChildren(icon(show ? 'eyeoff' : 'eye')); b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  inp.focus({ preventScroll: true });
 }));
 const pwRules = { len: v => v.length >= 10, let: v => /[A-Za-z]/.test(v), num: v => /\d/.test(v) };
 const pwOk = v => Object.values(pwRules).every(f => f(v)) && new TextEncoder().encode(v).length <= 72;
+// A rough strength guide: length, mixed case, digits and symbols. The server only enforces the three rules.
+function pwScore(v) {
+  if (!v) return 0;
+  let n = 0; if (v.length >= 10) n++; if (v.length >= 14) n++;
+  if (/[a-z]/.test(v) && /[A-Z]/.test(v)) n++; if (/\d/.test(v)) n++; if (/[^A-Za-z0-9]/.test(v)) n++;
+  if (!pwOk(v)) return 1;
+  return Math.max(2, Math.min(4, n - 1));
+}
 document.querySelectorAll('.pwhint').forEach(p => { const inp = $(p.dataset.for); inp.addEventListener('input', () => p.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('met', pwRules[x.dataset.r](inp.value)))); });
+document.querySelectorAll('.meter').forEach(m => { const inp = $(m.dataset.meter); inp.addEventListener('input', () => { const sc = pwScore(inp.value); m.dataset.s = String(sc); m.querySelector('span').textContent = ['', 'Too weak', 'Fair', 'Good', 'Strong'][sc]; }); });
+document.querySelectorAll('.match').forEach(m => {
+  const a = $(m.dataset.with), b = $(m.dataset.match);
+  const sync = () => { if (!b.value) { m.classList.add('hidden'); return; } const same = a.value === b.value; m.classList.remove('hidden'); m.className = 'match ' + (same ? 'ok' : 'no'); m.replaceChildren(icon(same ? 'tick' : 'x'), document.createTextNode(same ? 'Passwords match' : 'Passwords do not match yet')); };
+  a.addEventListener('input', sync); b.addEventListener('input', sync);
+});
+document.querySelectorAll('.caps').forEach(c => { const inp = $(c.dataset.caps); const chk = ev => { if (ev.getModifierState) c.classList.toggle('hidden', !ev.getModifierState('CapsLock')); }; inp.addEventListener('keydown', chk); inp.addEventListener('keyup', chk); inp.addEventListener('blur', () => c.classList.add('hidden')); });
+// Remember only the email (never a password) when the person asks to stay signed in on this device.
+const LAST_EMAIL = 'wilLastEmail';
+try { const last = localStorage.getItem(LAST_EMAIL); if (last) { $('l-email').value = last; $('l-remember').checked = true; } } catch (e) {}
+function rememberEmail(email, keep) { try { if (keep && email) localStorage.setItem(LAST_EMAIL, email); else localStorage.removeItem(LAST_EMAIL); } catch (e) {} }
+
+function enterApp(isStaffAccount, name) {
+  curStudent = ''; tab = isStaffAccount ? 'dash' : 'me';
+  return refresh().then(() => toast(isStaffAccount ? 'Welcome back, ' + (name || 'colleague') + '.' : 'You are signed in.'));
+}
 
 $('v-signin').addEventListener('submit', ev => {
   ev.preventDefault();
   const email = $('l-email').value.trim(), password = $('l-password').value;
-  if (!email || !password) return setMsg($('l-msg'), ERR.missing_login, 'err');
+  if (!email || !password) { shake(); (email ? $('l-password') : $('l-email')).focus(); return setMsg($('l-msg'), ERR.missing_login, 'err'); }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { shake(); $('l-email').focus(); return setMsg($('l-msg'), ERR.bad_email, 'err'); }
   run($('l-go'), $('l-msg'), async () => {
-    const r = await API('signIn', email, password, $('l-remember').checked);
+    const remember = $('l-remember').checked;
+    const r = await API('signIn', email, password, remember);
     $('l-password').value = '';
+    rememberEmail(email, remember);
     if (r.firstSignIn) {
-      firstCredentials = { email: r.email, temporary: password };
-      $('first-account').textContent = 'Set a personal password for ' + r.email + '.';
+      firstCredentials = { email: r.email, temporary: password, remember };
+      $('first-account').textContent = 'Your temporary password worked. Choose a personal password for ' + r.email + '.';
       showView('temporary');
       return;
     }
-    curStudent = ''; tab = r.staff ? 'dash' : 'me';
-    await refresh();
-    toast(r.staff ? 'Welcome back, ' + (r.name || 'colleague') + '.' : 'Signed in.');
-  }, '').catch(e => { if (/wrong_password|too_many/.test(e.message)) $('l-password').select(); });
+    await enterApp(r.staff, r.name);
+  }, '').catch(e => { shake(); if (/wrong_password|too_many/.test(e.message)) $('l-password').focus(); });
 });
 
 $('v-temporary').addEventListener('submit', ev => {
   ev.preventDefault();
   if (!firstCredentials) return showView('signin');
   const password = $('first-password').value;
-  if (!pwOk(password) || password === firstCredentials.temporary) return setMsg($('first-msg'), ERR.bad_setup_password, 'err');
-  if (password !== $('first-password2').value) return setMsg($('first-msg'), 'The two passwords are not the same.', 'err');
+  if (!pwOk(password) || password === firstCredentials.temporary) { shake(); return setMsg($('first-msg'), ERR.bad_setup_password, 'err'); }
+  if (password !== $('first-password2').value) { shake(); return setMsg($('first-msg'), 'The two passwords are not the same.', 'err'); }
   run($('first-go'), $('first-msg'), async () => {
-    const result = await API('chooseFirstPassword', firstCredentials.email, firstCredentials.temporary, password);
+    const result = await API('chooseFirstPassword', firstCredentials.email, firstCredentials.temporary, password, firstCredentials.remember);
     clearFirstPassword();
     $('l-email').value = result.email;
+    if (result.signedIn) { await enterApp(result.staff, ''); toast('Your password is saved. Welcome to the WIL Tracker.'); return; }
     showView('signin');
     setMsg($('l-msg'), 'Password saved. Sign in with your new password.', 'good');
-  }, '').catch(() => {});
+  }, '').catch(() => shake());
 });
 
 let setupToken = '';
 $('v-setup').addEventListener('submit', ev => {
   ev.preventDefault();
   const password = $('staff-setup-password').value;
-  if (!pwOk(password)) return setMsg($('staff-setup-msg'), ERR.bad_setup_password, 'err');
+  if (!pwOk(password)) { shake(); return setMsg($('staff-setup-msg'), ERR.bad_setup_password, 'err'); }
   run($('staff-setup-go'), $('staff-setup-msg'), async () => {
     const result = await API('completeStaffSetup', setupToken, password);
     $('staff-setup-password').value = ''; setupToken = '';
     $('l-email').value = result.email; showView('signin');
     setMsg($('l-msg'), 'Your password is set. Sign in with your eta email to continue.', 'good');
     return result;
-  }, '').catch(() => {});
+  }, '').catch(() => shake());
 });
 
-// ================= top bar =================
-function closeMenu() { $('user-menu').classList.add('hidden'); $('user-btn').setAttribute('aria-expanded', 'false'); }
-$('user-btn').addEventListener('click', ev => { ev.stopPropagation(); const open = $('user-menu').classList.toggle('hidden') === false; $('user-btn').setAttribute('aria-expanded', String(open)); });
-document.addEventListener('click', ev => { if (!$('user').contains(ev.target)) closeMenu(); });
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeMenu(); });
-$('home').addEventListener('click', () => go(homeTab()));
-$('sign-out').addEventListener('click', async ev => {
-  const btn = ev.currentTarget; btn.disabled = true; closeMenu();
+// ================= app shell: side menu, top bar, menus =================
+const initialsOf = () => { const me = D._me || {}; return staff ? String(staff.name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() : String(myEmail || me.email || 'S').replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase(); };
+function renderSideCard() {
+  const box = $('side-card');
+  const s = isStudentIn() && get('students', curStudent);
+  if (s) {
+    const st = stuStats(s), pct = st.pct == null ? null : Math.min(100, Math.round(st.pct * 100));
+    box.replaceChildren(h('span', { class: 'ring', style: '--p:' + (pct || 0), 'data-v': pct == null ? '—' : pct + '%' }), h('div', null, h('b', { text: fmtH(st.appr) + ' approved hrs' }), document.createTextNode(st.req ? 'of ' + fmtH(st.req) + ' required this year' : 'No hour target set yet')));
+    return;
+  }
+  if (staff) {
+    const where = staff.role === 'owner' ? 'All campuses' : staff.campus || 'No campus set';
+    box.replaceChildren(h('span', { class: 't-ic tone-info', style: 'width:36px;height:36px;border-radius:10px;display:grid;place-items:center' }, icon(staff.role === 'lecturer' ? 'cap' : staff.role === 'owner' ? 'shield' : 'pin')), h('div', null, h('b', { text: ROLE_NAME[staff.role] || staff.role }), document.createTextNode(where)));
+    return;
+  }
+  box.replaceChildren();
+}
+const isNarrow = () => matchMedia('(max-width:1024px)').matches;
+function openSide() { document.body.classList.add('side-open'); $('menu-btn').setAttribute('aria-expanded', 'true'); setTimeout(() => { const on = $('nav').querySelector('.nv.on') || $('nav').querySelector('.nv'); if (on) on.focus({ preventScroll: true }); }, 60); }
+function closeSide() { if (!document.body.classList.contains('side-open')) return; document.body.classList.remove('side-open'); $('menu-btn').setAttribute('aria-expanded', 'false'); }
+$('menu-btn').addEventListener('click', openSide);
+$('side-close').addEventListener('click', () => { closeSide(); $('menu-btn').focus(); });
+$('scrim').addEventListener('click', closeSide);
+function toggleMini() {
+  if (isNarrow()) return;
+  const mini = document.documentElement.classList.toggle('side-mini');
+  try { localStorage.setItem('wilSideMini', mini ? '1' : '0'); } catch (e) {}
+  $('side-collapse').setAttribute('aria-label', mini ? 'Expand menu' : 'Collapse menu'); $('side-collapse').title = mini ? 'Expand menu' : 'Collapse menu';
+}
+$('side-collapse').addEventListener('click', toggleMini);
+if (document.documentElement.classList.contains('side-mini')) { $('side-collapse').setAttribute('aria-label', 'Expand menu'); $('side-collapse').title = 'Expand menu'; }
+
+// ---- popovers (user menu and to-do bell) ----
+const POPS = [['user-btn', 'user-menu'], ['bell-btn', 'bell-menu']];
+function closeMenu() { POPS.forEach(([b, m]) => { $(m).classList.add('hidden'); $(b).setAttribute('aria-expanded', 'false'); }); }
+POPS.forEach(([b, m]) => $(b).addEventListener('click', ev => {
+  ev.stopPropagation();
+  const wasOpen = !$(m).classList.contains('hidden');
+  closeMenu();
+  if (!wasOpen) { $(m).classList.remove('hidden'); $(b).setAttribute('aria-expanded', 'true'); const first = $(m).querySelector('button:not(.hidden)'); if (first && ev.detail === 0) first.focus(); }
+}));
+document.addEventListener('click', ev => { if (!$('user').contains(ev.target) && !$('bell').contains(ev.target)) closeMenu(); });
+// Arrow keys move through an open menu.
+POPS.forEach(([, m]) => $(m).addEventListener('keydown', ev => {
+  if (!['ArrowDown', 'ArrowUp'].includes(ev.key)) return;
+  const items = [...$(m).querySelectorAll('button')].filter(b => !b.closest('.hidden') && !b.disabled);
+  const i = items.indexOf(document.activeElement); ev.preventDefault();
+  (items[(i + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length] || items[0]).focus();
+}));
+$('home').addEventListener('click', () => { go(homeTab()); closeSide(); });
+
+// ---- theme ----
+const THEME_KEY = 'wilTheme';
+const themeNow = () => { try { return localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { return 'system'; } };
+const darkNow = () => { const t = themeNow(); return t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches); };
+function setTheme(t) {
+  try { if (t === 'system') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch (e) {}
+  if (t === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+  syncTheme();
+}
+function syncTheme() {
+  const t = themeNow();
+  document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeSet === t)));
+  $('theme-btn').replaceChildren(icon(darkNow() ? 'moon' : 'sun'));
+  $('theme-btn').setAttribute('aria-label', darkNow() ? 'Switch to light theme' : 'Switch to dark theme'); $('theme-btn').title = $('theme-btn').getAttribute('aria-label');
+}
+document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); setTheme(b.dataset.themeSet); }));
+$('theme-btn').addEventListener('click', () => setTheme(darkNow() ? 'light' : 'dark'));
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncTheme); } catch (e) {}
+syncTheme();
+
+// ---- to-do list: one source for the bell, the side counts and the "next steps" cards ----
+function todoItems() {
+  const out = [];
+  if (!signedIn()) return out;
+  const s = isStudentIn() && get('students', curStudent);
+  if (s) {
+    const mine = LOGS_BY_STU[s.id] || [];
+    const back = mine.filter(l => l.status === 'rejected').length, waiting = mine.filter(l => l.status === 'pending').length, ev = evTodo(s);
+    if (back) out.push({ ic: 'alert', tone: 'bad', title: back + ' entr' + (back === 1 ? 'y needs' : 'ies need') + ' changes', text: 'Read the comment, update the entry and submit it again.', go: () => { go('me'); setTimeout(() => $('me-logs').scrollIntoView({ behavior: 'smooth' }), 80); } });
+    if (ev) out.push({ ic: 'star', tone: 'warn', title: ev + ' course evaluation' + (ev === 1 ? '' : 's') + ' to do', text: 'Anonymous: staff never see your name.', go: () => go('myeval') });
+    if (waiting) out.push({ ic: 'hourglass', tone: 'info', title: waiting + ' entr' + (waiting === 1 ? 'y' : 'ies') + ' waiting for approval', text: 'Your coordinator will review ' + (waiting === 1 ? 'it' : 'them') + '. You can still edit while waiting.', go: () => go('me') });
+  }
+  if (staff) {
+    if (isCoord()) {
+      const p = pendingCount();
+      if (p) out.push({ ic: 'approve', tone: 'warn', title: p + ' entr' + (p === 1 ? 'y' : 'ies') + ' waiting for approval', text: 'Approve hours or return them with a comment.', go: () => { $('r-status').value = 'pending'; go('rev'); } });
+      const sites = list('partners').filter(x => x.siteStatus === 'In progress').length;
+      if (sites) out.push({ ic: 'building', tone: 'purple', title: sites + ' workplace' + (sites === 1 ? '' : 's') + ' to approve', text: 'Students added these sites. Check and approve them.', go: () => { if ($('p-status').querySelector('option[value="In progress"]')) $('p-status').value = 'In progress'; go('par'); } });
+    }
+    if (isLecturer() && !myClasses().length) out.push({ ic: 'cap', tone: 'bad', title: 'Choose your classes', text: 'Pick the courses you teach to see your students and create activities.', go: () => go('classes') });
+  }
+  return out;
+}
+function todoButton(t, cls) {
+  return h('button', { type: 'button', class: cls, onclick: () => { closeMenu(); closeSide(); t.go(); } }, h('span', { class: 't-ic tone-' + t.tone }, icon(t.ic)), h('div', null, h('b', { text: t.title }), h('small', { text: t.text })), cls.startsWith('qa-card') ? icon('right') : null);
+}
+function renderBell() {
+  const items = todoItems();
+  const n = items.length;
+  $('bell-n').textContent = String(n); $('bell-n').classList.toggle('hidden', !n);
+  $('bell-btn').setAttribute('aria-label', n ? 'To-do list, ' + n + ' item' + (n === 1 ? '' : 's') : 'To-do list, nothing to do');
+  $('bell-list').replaceChildren(...(n ? items.map(t => todoButton(t, 'todo')) : [h('div', { class: 'bell-empty' }, icon('check'), h('b', { text: 'You are all caught up' }), h('span', { text: 'Nothing needs your attention right now.' }))]));
+}
+function quickActions() {
+  const qa = [];
+  const s = isStudentIn() && get('students', curStudent);
+  if (s) {
+    qa.push({ ic: 'plus', tone: 'info', title: 'Log WIL hours', text: 'Record an activity and reflect on it.', go: () => { go('me'); openLogForm(); } });
+    qa.push({ ic: 'download', tone: 'ok', title: 'My reflections', text: 'Download all your reflections as a Word file.', go: () => { go('me'); setTimeout(() => $('rf-dl').scrollIntoView({ behavior: 'smooth', block: 'center' }), 80); } });
+  }
+  if (staff) {
+    if (isCoord() || isLecturer() && myClasses().length) qa.push({ ic: 'calendar', tone: 'warn', title: 'New WIL activity', text: 'Set up an activity for a class.', go: () => { go('acts'); setTimeout(() => $('a-new').click(), 60); } });
+    qa.push({ ic: 'users', tone: 'info', title: 'Find a student', text: 'Search hours and status by student number.', go: () => { go('stu'); setTimeout(() => $('s-search').focus(), 80); } });
+    if (isCoord()) qa.push({ ic: 'userplus', tone: 'purple', title: 'Add students', text: 'Upload a class list or add one student.', go: () => { go('set'); setTimeout(() => $('roster-card').scrollIntoView({ behavior: 'smooth' }), 80); } });
+    if (isCoord()) qa.push({ ic: 'sheet', tone: 'ok', title: 'Export to Excel', text: 'Everything in one workbook.', go: () => { go('set'); setTimeout(() => $('x-xlsx').scrollIntoView({ behavior: 'smooth', block: 'center' }), 80); } });
+  }
+  return qa;
+}
+function greeting() { const hr = new Date().getHours(); return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'; }
+function renderNext() {
+  const box = isStaff() ? $('d-next') : $('me-next');
+  const other = isStaff() ? $('me-next') : $('d-next');
+  other.classList.add('hidden'); other.replaceChildren();
+  if (!signedIn() || (!isStaff() && !get('students', curStudent))) { box.classList.add('hidden'); return; }
+  const todos = todoItems(), qa = quickActions();
+  const first = staff ? String(staff.name || '').split(/\s+/)[0] : '';
+  const sub = todos.length ? 'You have ' + todos.length + ' thing' + (todos.length === 1 ? '' : 's') + ' to look at.' : 'You are all caught up. Nothing needs your attention.';
+  box.replaceChildren(
+    h('div', { class: 'hello' }, h('div', null, h('h2', null, icon(todos.length ? 'sparkle' : 'check'), document.createTextNode(greeting() + (first ? ', ' + first : '') + '.')), h('p', { text: sub }))),
+    h('div', { class: 'qa' }, ...todos.map(t => todoButton(t, 'qa-card urgent tone-line-' + t.tone)), ...qa.map(t => todoButton(t, 'qa-card')))
+  );
+  box.classList.remove('hidden');
+}
+
+// ---- in-page jump bar for the long Set-up page ----
+function buildJump() {
+  const sec = $('t-set'); if (!sec) return;
+  const bar = $('set-jump');
+  const cards = [...sec.querySelectorAll('.card')].filter(c => !c.closest('.hidden') && c.querySelector('h3'));
+  bar.replaceChildren(...cards.map(c => { const h3 = c.querySelector('h3'); const ic = h3.getAttribute('data-hic'); return h('button', { type: 'button', onclick: () => c.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, ic ? icon(ic) : null, document.createTextNode(h3.textContent.replace(/:.*$/, '').trim())); }));
+  bar.classList.toggle('hidden', cards.length < 3);
+}
+
+// ---- icons on every button and heading (also those drawn later) ----
+const BTN_ICONS = [
+  [/^sign in/i, 'login'], [/generate.*password/i, 'key'], [/^copy/i, 'copy'], [/unlink/i, 'unlink'], [/evidence|files?$/i, 'clip'],
+  [/^(submit|send)/i, 'send'], [/^(save|set (my )?password)/i, 'save'], [/^(cancel|close)/i, 'x'], [/^(delete|remove)/i, 'trash'],
+  [/download/i, 'download'], [/upload/i, 'upload'], [/^approve/i, 'tick'], [/^reject/i, 'xc'], [/^comment/i, 'msg'],
+  [/^(edit|change|monitor)/i, 'pencil'], [/^(add|new|log )/i, 'plus'], [/^rate|^evaluate/i, 'star'], [/course evaluations/i, 'book'],
+  [/lecturer evaluations/i, 'user'], [/^back/i, 'left'], [/^(go to|open)/i, 'right'], [/^entries/i, 'list'], [/^confirm/i, 'tick'], [/^try/i, 'play']
+];
+const HEAD_ICONS = [
+  [/by campus/i, 'pin'], [/by programme/i, 'layers'], [/comments/i, 'msg'], [/export/i, 'sheet'], [/^lists/i, 'list'], [/log a wil|edit/i, 'pencil'],
+  [/monitoring/i, 'target'], [/electives/i, 'layers'], [/network|partner/i, 'building'], [/new wil activity|activities and hours/i, 'calendar'],
+  [/programmes, courses/i, 'cap'], [/rate this/i, 'star'], [/staff accounts/i, 'shield'], [/students in wil/i, 'users'], [/students|add students/i, 'userplus'],
+  [/temporary passwords/i, 'key'], [/demo/i, 'play'], [/written answers/i, 'file'], [/add one student/i, 'userplus'], [/add a course/i, 'plus'], [/bulk upload/i, 'upload']
+];
+function decorateButton(b) {
+  if (b.closest('#side, #top, .menu, .login, .seg, #cmd-dialog, .jump, .qa, .rate') || b.classList.contains('eye') || b.classList.contains('ib') || b.classList.contains('link')) return;
+  if (b.querySelector('svg')) return;
+  const text = b.textContent.trim(); if (!text) return;
+  const hit = BTN_ICONS.find(([re]) => re.test(text)); if (hit) b.prepend(icon(hit[1]));
+}
+function decorateHeading(el) {
+  const name = el.getAttribute('data-hic'); if (!name || el.querySelector('.hic')) return;
+  el.prepend(h('span', { class: 'hic' }, icon(name)));
+}
+function markHeadings(root) {
+  root.querySelectorAll('.sec > h3, .card > h3, .card-h h3, details > summary, #account-access-card h3').forEach(el => {
+    if (el.closest('.card-h') && el.closest('.card-h').querySelector('.ct-ic')) return;
+    if (el.hasAttribute('data-hic')) return;
+    const hit = HEAD_ICONS.find(([re]) => re.test(el.textContent)); if (hit) el.setAttribute('data-hic', hit[1]);
+  });
+  root.querySelectorAll('[data-hic]').forEach(decorateHeading);
+}
+function decorate(root) { if (root.matches && root.matches('button')) decorateButton(root); root.querySelectorAll && root.querySelectorAll('button').forEach(decorateButton); }
+markHeadings(document); decorate(document.body);
+let decoQueue = new Set(), decoFrame = 0;
+new MutationObserver(muts => {
+  for (const m of muts) {
+    const t = m.target;
+    if (t.nodeType === 1 && (t.matches('button') || t.hasAttribute('data-hic'))) decoQueue.add(t);
+    m.addedNodes.forEach(n => { if (n.nodeType === 1) decoQueue.add(n); });
+  }
+  if (!decoFrame) decoFrame = requestAnimationFrame(() => {
+    decoFrame = 0; const q = decoQueue; decoQueue = new Set();
+    q.forEach(n => { if (!n.isConnected) return; if (n.hasAttribute('data-hic')) decorateHeading(n); decorate(n); });
+  });
+}).observe(document.body, { childList: true, subtree: true });
+
+// ---- my account ----
+const accDlg = $('account-dialog');
+function fact(ic, label, value) { return h('div', { class: 'fact' }, icon(ic), h('div', null, document.createTextNode(label), h('b', { text: value }))); }
+const fmtWhen = iso => { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? '—' : d.toLocaleString('en-ZA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+async function openAccount(focusPassword) {
+  closeMenu(); closeSide();
+  const me = D._me || {};
+  $('acc-av').textContent = initialsOf() || '?';
+  $('acc-title').textContent = staff ? staff.name : (get('students', curStudent) ? studentLabel(get('students', curStudent)) : 'My account');
+  $('acc-sub').textContent = myEmail;
+  $('pw-user').value = myEmail;
+  const role = staff ? (ROLE_NAME[staff.role] || staff.role) : 'Student';
+  const where = staff ? (staff.role === 'owner' ? 'All campuses' : staff.campus || '—') : (get('students', curStudent)?.campus || '—');
+  $('acc-facts').replaceChildren(fact('user', 'Role', role), fact('pin', 'Campus', where), fact('clock', 'Signed in until', fmtWhen(me.sessionExpires)));
+  ['pw-current', 'pw-new', 'pw-new2'].forEach(id => { $(id).value = ''; $(id).dispatchEvent(new Event('input')); });
+  setMsg($('pw-msg'), ''); setMsg($('acc-msg'), '');
+  $('pw-form').classList.toggle('hidden', !!me.demo);
+  $('acc-dev').textContent = 'Checking…';
+  if (!accDlg.open) accDlg.showModal();
+  setTimeout(() => (focusPassword && !me.demo ? $('pw-current') : $('acc-close')).focus(), 40);
+  try {
+    const info = await API('accountInfo');
+    $('acc-dev').textContent = info.sessions > 1 ? 'You have ' + info.sessions + ' active sign-ins.' : 'You are only signed in here.';
+    $('acc-everywhere').classList.toggle('hidden', !!info.demo);
+  } catch (e) { $('acc-dev').textContent = errText(e); }
+}
+$('um-account').addEventListener('click', () => openAccount(false));
+$('um-password').addEventListener('click', () => openAccount(true));
+$('acc-close').addEventListener('click', () => accDlg.close());
+accDlg.addEventListener('close', () => {
+  ['pw-current','pw-new','pw-new2'].forEach(id => { $(id).value = ''; $(id).dispatchEvent(new Event('input')); });
+});
+accDlg.addEventListener('click', ev => { if (ev.target === accDlg) accDlg.close(); });
+$('pw-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const cur = $('pw-current').value, next = $('pw-new').value;
+  if (!cur) { $('pw-current').focus(); return setMsg($('pw-msg'), ERR.missing_current, 'err'); }
+  if (!pwOk(next)) { $('pw-new').focus(); return setMsg($('pw-msg'), ERR.bad_setup_password, 'err'); }
+  if (next === cur) return setMsg($('pw-msg'), ERR.bad_same_password, 'err');
+  if (next !== $('pw-new2').value) { $('pw-new2').focus(); return setMsg($('pw-msg'), 'The two new passwords are not the same.', 'err'); }
+  run($('pw-go'), $('pw-msg'), async () => {
+    const r = await API('changePassword', cur, next, $('pw-others').checked);
+    ['pw-current', 'pw-new', 'pw-new2'].forEach(id => { $(id).value = ''; $(id).dispatchEvent(new Event('input')); });
+    if (r.signedOut) $('acc-dev').textContent = 'You are only signed in here.';
+    return r;
+  }, r => 'Password changed.' + (r && r.signedOut ? ' ' + r.signedOut + ' other device' + (r.signedOut === 1 ? ' was' : 's were') + ' signed out.' : '')).catch(() => {});
+});
+$('acc-everywhere').addEventListener('click', async ev => {
+  if (!confirm('Sign out on every device, including this one?')) return;
+  const btn = ev.currentTarget; btn.disabled = true;
+  try { await API('signOutEverywhere'); } catch (e) { btn.disabled = false; return setMsg($('acc-msg'), errText(e), 'err'); }
+  btn.disabled = false; accDlg.close();
+  await afterSignOut('You are signed out on every device.');
+});
+
+// ---- quick jump (Ctrl K) ----
+const cmdDlg = $('cmd-dialog');
+let cmdItems = [], cmdSel = 0;
+function cmdSource() {
+  const pages = TABS.filter(t => t[2]()).map(([k, label, , ic, g, desc]) => ({ group: 'Pages', ic, title: label, text: desc, keys: label + ' ' + desc + ' ' + (NAV_GROUPS[g] || ''), run: () => go(k) }));
+  const acts = todoItems().concat(quickActions()).map(t => ({ group: 'Actions', ic: t.ic, title: t.title, text: t.text, keys: t.title + ' ' + t.text, run: t.go }));
+  const me = [
+    { group: 'Account', ic: 'user', title: 'My account', text: 'Role, campus and devices', run: () => openAccount(false) },
+    !(D._me || {}).demo && { group: 'Account', ic: 'key', title: 'Change password', text: 'Choose a new password', run: () => openAccount(true) },
+    { group: 'Account', ic: darkNow() ? 'sun' : 'moon', title: darkNow() ? 'Light theme' : 'Dark theme', text: 'Switch how the tracker looks', run: () => setTheme(darkNow() ? 'light' : 'dark') },
+    { group: 'Account', ic: 'keyboard', title: 'Keyboard shortcuts', text: 'Faster ways to move around', run: () => $('keys-dialog').showModal() },
+    !(D._me || {}).demo && { group: 'Account', ic: 'logout', title: 'Sign out', text: 'End this session', run: () => $('sign-out').click() }
+  ].filter(Boolean).map(x => Object.assign({ keys: x.title + ' ' + x.text }, x));
+  return pages.concat(acts, me);
+}
+function renderCmd() {
+  const q = $('cmd-q').value.trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
+  cmdItems = cmdSource().filter(x => words.every(w => x.keys.toLowerCase().includes(w)));
+  cmdSel = Math.min(cmdSel, Math.max(0, cmdItems.length - 1));
+  const out = []; let g = '';
+  cmdItems.forEach((x, i) => {
+    if (x.group !== g) { g = x.group; out.push(h('li', { class: 'cg', role: 'presentation', text: g })); }
+    out.push(h('li', { role: 'option', id: 'cmd-' + i, 'aria-selected': String(i === cmdSel), onclick: () => runCmd(i), onmousemove: () => { if (cmdSel !== i) { cmdSel = i; renderCmd(); } } }, h('span', { class: 't-ic' }, icon(x.ic)), h('div', null, document.createTextNode(x.title), h('small', { text: x.text }))));
+  });
+  $('cmd-list').replaceChildren(...(out.length ? out : [h('li', { class: 'none', text: 'Nothing matches “' + q + '”.' })]));
+  $('cmd-q').setAttribute('aria-activedescendant', cmdItems.length ? 'cmd-' + cmdSel : '');
+  const el = $('cmd-' + cmdSel); if (el) el.scrollIntoView({ block: 'nearest' });
+}
+function runCmd(i) { const x = cmdItems[i]; if (!x) return; cmdDlg.close(); closeSide(); x.run(); }
+function openCmd() { if (!signedIn()) return; closeMenu(); $('cmd-q').value = ''; cmdSel = 0; renderCmd(); if (!cmdDlg.open) cmdDlg.showModal(); $('cmd-q').focus(); }
+$('cmd-q').addEventListener('input', () => { cmdSel = 0; renderCmd(); });
+$('cmd-q').addEventListener('keydown', ev => {
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); if (!cmdItems.length) return; cmdSel = (cmdSel + (ev.key === 'ArrowDown' ? 1 : -1) + cmdItems.length) % cmdItems.length; renderCmd(); }
+  else if (ev.key === 'Enter') { ev.preventDefault(); runCmd(cmdSel); }
+  else if (ev.key === 'Escape') { ev.preventDefault(); cmdDlg.close(); }
+});
+cmdDlg.addEventListener('click', ev => { if (ev.target === cmdDlg) cmdDlg.close(); });
+['cmd-open', 'cmd-btn'].forEach(id => $(id).addEventListener('click', openCmd));
+$('um-keys').addEventListener('click', () => { closeMenu(); $('keys-dialog').showModal(); });
+$('keys-close').addEventListener('click', () => $('keys-dialog').close());
+$('keys-dialog').addEventListener('click', ev => { if (ev.target === $('keys-dialog')) $('keys-dialog').close(); });
+
+// ---- keyboard ----
+if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) { const k = document.querySelector('.side-search kbd'); if (k) k.textContent = '⌘ K'; document.querySelectorAll('#keys-dialog dt kbd').forEach(x => { if (x.textContent === 'Ctrl') x.textContent = '⌘'; }); }
+let gPressed = 0;
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') { closeMenu(); closeSide(); return; }
+  if (!signedIn() || document.body.classList.contains('auth')) return;
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); openCmd(); return; }
+  const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '') || document.querySelector('dialog[open]');
+  if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.key === '/') { ev.preventDefault(); openCmd(); }
+  else if (ev.key === '[') toggleMini();
+  else if (ev.key.toLowerCase() === 'g') gPressed = Date.now();
+  else if (ev.key.toLowerCase() === 'h' && Date.now() - gPressed < 1200) { gPressed = 0; go(homeTab()); }
+});
+
+// ---- leaving with unsaved work ----
+window.addEventListener('beforeunload', ev => {
+  const logOpen = !$('w-card').classList.contains('hidden') && $('w-refl').value.trim().length > 0;
+  const actOpen = !$('a-form').classList.contains('hidden') && $('af-titlei').value.trim().length > 0;
+  if (signedIn() && (logOpen || actOpen)) { ev.preventDefault(); ev.returnValue = ''; }
+});
+
+// ---- signing out ----
+async function afterSignOut(message) {
   const was = myEmail;
   clearTemporaryDisplay();
-  try { await API('signOut'); } catch (e) {}
-  curStudent = ''; tab = 'me'; D = {}; closeLogForm();
+  curStudent = ''; tab = 'me'; D = {}; closeLogForm(); closeSide();
+  clearTimeout(toastTimer); $('toast').classList.add('hidden');
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
-  btn.disabled = false;
   await refresh().catch(() => afterData());
   if (was && !/^demo-/.test(was)) $('l-email').value = was;
-  showView('signin'); setMsg($('l-msg'), 'You are signed out.', 'good');
+  showView('signin'); setMsg($('l-msg'), message, 'good');
+}
+$('sign-out').addEventListener('click', async ev => {
+  const btn = ev.currentTarget; btn.disabled = true; closeMenu();
+  try {
+    await API('signOut');
+    await afterSignOut('You are signed out.');
+  } catch (error) {
+    toast(errText(error), 'err');
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 // ================= start =================

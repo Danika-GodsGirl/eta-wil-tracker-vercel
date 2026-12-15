@@ -9,12 +9,20 @@ The original Google Apps Script project is not connected to, edited or replaced 
 Everyone uses one sign-in page: students, lecturers, campus coordinators and WIL managers.
 
 1. **First sign-in.** Staff add your approved email to your staff or student record. The WIL administrator issues you a temporary password. Enter it with your email and choose a personal password (at least 10 characters with a letter and a number).
-2. **Sign in again** with your new password. Tick **Keep me signed in** on your own device to stay signed in for 30 days. The standard session lasts 12 hours.
+2. **Start using the tracker** as soon as you save your personal password. Tick **Keep me signed in** on your own device for a 30-day session. The standard session lasts 12 hours.
 3. **Forgot your password?** Ask the WIL administrator for another temporary password. Choosing a new personal password ends your older sessions.
 
 The configured WIL administrator generates passwords in **Set-up → Temporary passwords**. Each password applies to one email, expires after 72 hours, and is replaced when a new one is issued for that account.
 
 After five wrong passwords the account waits 15 minutes. Sign-in messages never reveal whether an email has an account.
+
+Once signed in, open your name (top right) for **My account**, **Change password**, the theme switch and **Sign out**. Changing your password can also sign out your other devices, and **My account → Sign out everywhere** ends every session.
+
+## Getting around
+
+- The side menu groups the sections you can use. Collapse it to icons with the button at the bottom (or press `[`); on a phone, open it with the menu button.
+- Press **Ctrl K** (⌘ K on a Mac) or `/` to jump to any page or action by typing.
+- The bell lists what needs your attention; the same items appear at the top of the Dashboard and My WIL with quick actions.
 
 ## Staff roles and classes
 
@@ -31,7 +39,7 @@ After five wrong passwords the account waits 15 minutes. Sign-in messages never 
 
 ## What is included
 
-- The complete WIL interface in the same design as the eta Research Ethics Tracker: one sign-in page, a top bar with the sections you can use, and light and dark themes.
+- The complete WIL interface in the same design as the eta Research Ethics Tracker: one sign-in page, a grouped side menu, quick jump search, and light, dark or device themes.
 - Student accounts, WIL logs, reflections, ratings and course/lecturer evaluations.
 - Manager, campus coordinator and lecturer/reviewer roles.
 - Campus-restricted student, activity, approval and partner views.

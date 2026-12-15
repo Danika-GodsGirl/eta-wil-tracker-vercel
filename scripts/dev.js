@@ -31,7 +31,7 @@ const server = http.createServer(async (req,res) => {
   }
   const url = new URL(req.url, 'http://localhost');
   const file = url.pathname === '/' ? 'index.html' : url.pathname === '/legacy-app.js' ? 'legacy-app.js'
-    : /^\/assets\/(brand|fonts)\/[\w.-]+$|^\/assets\/app\.css$/.test(url.pathname) ? url.pathname.slice(1) : '';
+    : /^\/assets\/(brand|fonts)\/[\w.-]+$|^\/assets\/(app\.css|theme\.js)$/.test(url.pathname) ? url.pathname.slice(1) : '';
   if (!file || !fs.existsSync(path.join(root,file))) { res.statusCode=404; return res.end('Not found'); }
   res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
   fs.createReadStream(path.join(root,file)).pipe(res);
